@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useStore } from "../data/store.tsx";
-import { longDay, monthOf } from "../domain/dates.ts";
+import { budgetMonth } from "../domain/balances.ts";
+import { longDay, monthName, monthOf } from "../domain/dates.ts";
 import { brl } from "../domain/money.ts";
 import { normalize } from "../domain/text.ts";
 import { Icon } from "../ui/icons.tsx";
@@ -24,19 +25,25 @@ export default function Lancamentos() {
     const nq = normalize(q);
     return s.txs.filter((t) => {
       if (noCat) return isCatless(t);
-      if (!nq && monthOf(t.date) !== month) return false;
+      if (!nq && budgetMonth(t, s.accById.get(t.accountId)) !== month) return false; // cartão: no mês da fatura
       if (acc && t.accountId !== acc) return false;
       if (cat && t.categoryId !== cat) return false;
       if (nq && !normalize(`${t.name} ${t.description} ${t.note ?? ""}`).includes(nq)) return false;
       return true;
     });
-  }, [s.txs, month, q, acc, cat, noCat]);
+  }, [s.txs, s.accById, month, q, acc, cat, noCat]);
 
+  // No mês, as compras do cartão ficam num bloco só: é a fatura que vence nesse mês.
+  const isCard = (t: (typeof s.txs)[number]) => s.accById.get(t.accountId)?.type === "cartao";
+  const splitCard = !q && !noCat;
+  const card = splitCard ? list.filter(isCard) : [];
   const days = useMemo(() => {
     const m = new Map<string, typeof list>();
-    for (const t of list) m.set(t.date, [...(m.get(t.date) ?? []), t]);
+    for (const t of list) if (!(splitCard && isCard(t))) m.set(t.date, [...(m.get(t.date) ?? []), t]);
     return [...m];
-  }, [list]);
+  }, [list, splitCard, s.accById]);
+  const cardAcc = s.accounts.find((a) => a.type === "cartao");
+  const dueLabel = `${String(cardAcc?.dueDay ?? 14).padStart(2, "0")}/${month.slice(5, 7)}`;
 
   const inSum = list.filter((t) => t.kind === "receita").reduce((a, t) => a + t.amount, 0);
   const outSum = -list.filter((t) => t.kind === "despesa").reduce((a, t) => a + t.amount, 0);
@@ -79,8 +86,16 @@ export default function Lancamentos() {
       <div className="row small wrap">
         <span className="pill block c-menta">Entrou {brl(inSum)}</span>
         <span className="pill block c-salmao">Saiu {brl(outSum)}</span>
-        <span className="muted">{list.length} lançamento{list.length === 1 ? "" : "s"} · por data da compra</span>
+        <span className="muted">{list.length} lançamento{list.length === 1 ? "" : "s"} · cartão entra no mês em que a fatura vence</span>
       </div>
+
+      {card.length > 0 && (
+        <section className="card">
+          <div className="card-head"><h2>Fatura do cartão que vence em {dueLabel}</h2><b className="small">{brl(-card.filter((t) => t.kind === "despesa").reduce((a, t) => a + t.amount, 0))}</b></div>
+          <p className="muted tiny" style={{ marginTop: 0 }}>Compras feitas antes, que você paga em {monthName(month)}. O que você comprar no cartão agora aparece no mês da próxima fatura.</p>
+          <ul className="list">{card.map((t) => <TxRow key={t.id} tx={t} showDate />)}</ul>
+        </section>
+      )}
 
       <section className="card">
         {days.length === 0 ? <Empty icon="Receipt">Nada por aqui{q ? " com essa busca" : " neste mês"}.</Empty> : days.map(([d, txs]) => {
