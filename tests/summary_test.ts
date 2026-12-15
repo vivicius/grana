@@ -78,8 +78,14 @@ Deno.test("gastos por categoria pela data da compra: só despesas confirmadas, e
     t("d", "2026-11-30", -999, "food"), t("e", "2026-12-02", -500, null), t("f", "2026-12-03", -50, null, "transferencia"),
     t("g", "2026-12-04", -70, "food", "despesa", "previsto"), t("h", "2026-12-05", 900, "sal", "receita"),
   ];
-  const r = spendingByCategory(txs, "2026-12-01", "2026-12-31");
+  const accs = new Map<string, Account>([["a", { id: "a", name: "Conta", type: "conta", icon: "Bank", color: "azul", initial: 0, initialDate: "2026-11-01", order: 0 }],
+    ["k", { id: "k", name: "Cartão", type: "cartao", icon: "CreditCard", color: "lilas", initial: 0, initialDate: "2026-11-01", order: 1, closingDay: 7, dueDay: 14 }]]);
+  const r = spendingByCategory(txs, accs, "2026-12");
   assertEquals(r.slices, [{ categoryId: "food", amount: 800 }, { categoryId: null, amount: 500 }, { categoryId: "bus", amount: 300 }]);
   assertEquals(r.total, 1600);
-  assertEquals(spendingByCategory(txs).total, 2599);
+  assertEquals(spendingByCategory(txs, accs).total, 2599);
+  // cartão: compra de 15/12 cai na fatura que vence em janeiro, não em dezembro
+  const bus = { ...t("i", "2026-12-15", -625, "bus"), accountId: "k" };
+  assertEquals(spendingByCategory([bus], accs, "2026-12").total, 0);
+  assertEquals(spendingByCategory([bus], accs, "2027-01").total, 625);
 });

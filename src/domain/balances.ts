@@ -73,11 +73,17 @@ export interface CategorySlice { categoryId: string | null; amount: number }
  * Gastos por categoria pela data da compra (como em Lançamentos), de `from` a `to` (aaaa-mm-dd, inclusive; vazio = sem limite).
  * Só despesas confirmadas; estorno desconta. Maior primeiro.
  */
-export function spendingByCategory(txs: Tx[], from = "", to = ""): { total: number; slices: CategorySlice[] } {
+/** Despesa confirmada que conta no mês dado (cartão pelo vencimento da fatura). Sem mês = qualquer data. */
+export function isSpendIn(t: Tx, month: string | undefined, accById: Map<string, Account>): boolean {
+  if (t.kind !== "despesa" || t.status !== "ok") return false;
+  return !month || budgetMonth(t, accById.get(t.accountId)) === month;
+}
+
+/** Gastos por categoria no mês (cartão no mês da fatura, como o Planejamento), maior primeiro. Estorno desconta. */
+export function spendingByCategory(txs: Tx[], accById: Map<string, Account>, month?: string): { total: number; slices: CategorySlice[] } {
   const m = new Map<string | null, number>();
   for (const t of txs) {
-    if (t.kind !== "despesa" || t.status !== "ok") continue;
-    if ((from && t.date < from) || (to && t.date > to)) continue;
+    if (!isSpendIn(t, month, accById)) continue;
     m.set(t.categoryId, (m.get(t.categoryId) ?? 0) - t.amount);
   }
   const slices = [...m].map(([categoryId, amount]) => ({ categoryId, amount })).filter((x) => x.amount > 0).sort((a, b) => b.amount - a.amount);

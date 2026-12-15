@@ -149,10 +149,13 @@ export interface PieSlice { key: string; label: string; value: number; color: st
  * Pizza com furo: fatias com contorno de tinta (como o resto do app), total no meio.
  * Tocar/passar numa fatia ou numa linha da lista destaca e mostra o valor no meio.
  */
-export function Pie({ slices, total, centerLabel = "Total", format = brl }: {
+export function Pie({ slices, total, centerLabel = "Total", format = brl, picked, onPick }: {
   slices: PieSlice[]; total: number; centerLabel?: string; format?: (c: number) => string;
+  picked?: string | null; onPick?: (key: string | null) => void; // com onPick, tocar escolhe a fatia (ex.: abrir a lista dela)
 }) {
-  const [hot, setHot] = useState<string | null>(null);
+  const [hover, setHot] = useState<string | null>(null);
+  const hot = hover ?? picked ?? null;
+  const tap = (k: string) => onPick ? onPick(picked === k ? null : k) : setHot(hover === k ? null : k);
   const R = 92, r = 52, C = 100;
   let acc = 0;
   const arcs = slices.map((sl) => {
@@ -175,7 +178,7 @@ export function Pie({ slices, total, centerLabel = "Total", format = brl }: {
         {arcs.map((a) => (
           <path key={a.key} d={path(a.a0, a.a1)} fill={`var(--${a.color})`} stroke="var(--line)" strokeWidth={2} strokeLinejoin="round"
             opacity={hot && hot !== a.key ? 0.35 : 1}
-            onMouseEnter={() => setHot(a.key)} onMouseLeave={() => setHot(null)} onClick={() => setHot(hot === a.key ? null : a.key)} style={{ cursor: "pointer", transition: "opacity .15s" }} />
+            onMouseEnter={() => setHot(a.key)} onMouseLeave={() => setHot(null)} onClick={() => tap(a.key)} style={{ cursor: "pointer", transition: "opacity .15s" }} />
         ))}
         <text x={C} y={C - 6} textAnchor="middle" className="pie-k">{cur ? cur.label : centerLabel}</text>
         <text x={C} y={C + 14} textAnchor="middle" className="pie-v">{format(cur ? cur.value : total)}</text>
@@ -184,7 +187,7 @@ export function Pie({ slices, total, centerLabel = "Total", format = brl }: {
       <ul className="pie-list">
         {arcs.map((a) => (
           <li key={a.key}>
-            <button className={hot === a.key ? "on" : ""} onClick={() => setHot(hot === a.key ? null : a.key)} onMouseEnter={() => setHot(a.key)} onMouseLeave={() => setHot(null)}>
+            <button className={hot === a.key ? "on" : ""} aria-pressed={onPick ? picked === a.key : undefined} onClick={() => tap(a.key)} onMouseEnter={() => setHot(a.key)} onMouseLeave={() => setHot(null)}>
               {a.icon ?? <i style={{ background: `var(--${a.color})` }} />}
               <span className="grow ellipsis">{a.label}</span>
               <b>{format(a.value)}</b>

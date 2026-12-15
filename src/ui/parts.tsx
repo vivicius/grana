@@ -18,7 +18,7 @@ export function TxRow({ tx, showAccount = true, showDate = false }: { tx: Tx; sh
   const isTransfer = tx.kind === "transferencia";
   const sub = [
     showDate ? dayLabel(tx.date) : null,
-    isTransfer ? (tx.amount < 0 ? `para ${peer?.name ?? "?"}` : `de ${peer?.name ?? "?"}`) : cat?.name ?? (tx.kind === "rendimento" ? "Rendimento" : "Sem categoria"),
+    isTransfer ? `${tx.amount < 0 ? "para" : "de"} ${peer?.name ?? (/rdb|guardad|caixinha/i.test(tx.description) ? "caixinha (qual?)" : "outra conta")}` : cat?.name ?? (tx.kind === "rendimento" ? "Rendimento" : "Sem categoria"),
     showAccount ? acc?.name : null,
     tx.installment ? `parcela ${tx.installment.n}/${tx.installment.total}` : null,
   ].filter(Boolean).join(" · ");
