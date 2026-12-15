@@ -9,7 +9,7 @@ on:
       job:
         description: "O que rodar"
         type: choice
-        options: [market, daily]
+        options: [market, daily, teste] # teste = manda uma notificação para conferir o celular
         default: market
       seco:
         description: "Só mostrar o que faria (não grava, não notifica)"

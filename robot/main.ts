@@ -64,8 +64,17 @@ try {
     console.log(`dia ${today}: ${writes.length} gravações`, countBy(writes, (w) => w.col));
     if (!dry && writes.length) await db.commit(writes.map((w) => ({ path: `${me}/${w.col}/${w.data.id}`, data: w.data, stamp: true })));
     await notify(notes);
+  } else if (job === "teste") {
+    // manda uma notificação para todos os aparelhos ligados, sem passar pelas preferências
+    const devices = settings.fcmTokens ?? [];
+    console.log(`aparelhos com notificação: ${devices.length}`);
+    if (devices.length && !dry) {
+      const note: Note = { key: `teste_${now}`, kind: "bills", title: "Grana", body: "Notificações funcionando neste aparelho.", url: "./#/inicio", tag: "teste" };
+      const dead = await sendAll(project, token, devices, [note]);
+      console.log(`enviadas: ${devices.length - dead.length}, aparelhos que não existem mais: ${dead.length}`);
+    }
   } else {
-    throw new Error(`job desconhecido: ${job} (use market ou daily)`);
+    throw new Error(`job desconhecido: ${job} (use market, daily ou teste)`);
   }
 } catch (e) {
   // mensagem limpa: o registro do GitHub Actions é público
