@@ -204,14 +204,18 @@ export function Pie({ slices, total, centerLabel = "Total", format = brl, picked
 function FitText({ x, y, max, className, text }: { x: number; y: number; max: number; className: string; text: string }) {
   const ref = useRef<SVGTextElement>(null);
   const [size, setSize] = useState<number | null>(null); // px; null = o tamanho do CSS
+  const base = useRef<number | null>(null); // tamanho do CSS, lido quando não há ajuste
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.style.fontSize = "";
-    const base = parseFloat(getComputedStyle(el).fontSize) || 16;
+    const cur = parseFloat(getComputedStyle(el).fontSize) || 16;
+    if (size == null) base.current = cur;
     const w = el.getBBox().width;
-    setSize(w > max ? Math.floor(base * (max / w) * 10) / 10 : null);
-  }, [text, max]);
+    if (!w || !base.current) return;
+    const fit = Math.floor(cur * (max / w) * 10) / 10; // tamanho que faz caber
+    const next = fit >= base.current ? null : fit;
+    if (next !== size) setSize(next);
+  }, [text, max, size]);
   const m = /^(-?R\$)\s?(.*)$/.exec(text);
   return (
     <text ref={ref} x={x} y={y} textAnchor="middle" className={className} style={size ? { fontSize: `${size}px` } : undefined}>
