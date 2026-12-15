@@ -3,6 +3,8 @@ import { BACKUP_FORMAT, COL_LABEL, type ParsedBackup, parseBackup } from "../dat
 import type { Col } from "../data/repo.ts";
 import { newId, useStore } from "../data/store.tsx";
 import { brl } from "../domain/money.ts";
+import { importedInMonth, importedMonths } from "../domain/cleanup.ts";
+import { monthLabel } from "../domain/dates.ts";
 import type { Account, AccountType, Category, Rule, Shortcut } from "../domain/types.ts";
 import { Icon } from "../ui/icons.tsx";
 import { CategoryDropdown, CategorySheet, Picker } from "../ui/categories.tsx";
@@ -285,6 +287,7 @@ function Geral() {
 
   return (
     <div className="dash">
+      <ApagarImportados />
       <section className="card s6 stack-sm">
         <h2>Aparência</h2>
         <Seg value={s.settings.theme ?? "auto"} onChange={(theme) => s.setSettings({ theme })} options={[["auto", "Igual ao sistema"], ["light", "Claro"], ["dark", "Escuro"]]} />
@@ -336,5 +339,32 @@ function Geral() {
         </Sheet>
       )}
     </div>
+  );
+}
+
+/** Tirar de uma vez o que veio de extrato num mês (ex.: um mês que você não quer no histórico). */
+function ApagarImportados() {
+  const s = useStore();
+  const toast = useToast();
+  const months = importedMonths(s.txs);
+  const [month, setMonth] = useState("");
+  const [sure, setSure] = useState(false);
+  const m = month || months.at(-1)?.month || "";
+  const ids = m ? importedInMonth(s.txs, m) : [];
+  if (!months.length) return null;
+  return (
+    <section className="card s6 stack-sm">
+      <h2>Apagar importados de um mês</h2>
+      <p className="muted small" style={{ margin: 0 }}>Tira tudo que veio de extrato com data naquele mês. O que você lançou à mão fica. Importar de novo um extrato desse mês traz tudo de volta.</p>
+      <select className="select" value={m} onChange={(e) => { setMonth(e.target.value); setSure(false); }}>
+        {months.map((x) => <option key={x.month} value={x.month}>{monthLabel(x.month)} · {x.count} importados</option>)}
+      </select>
+      <button className="btn danger" disabled={!ids.length} onClick={() => {
+        if (!sure) { setSure(true); return; }
+        s.removeIds("txs", ids);
+        toast(`${ids.length} lançamentos de ${monthLabel(m)} apagados`);
+        setSure(false); setMonth("");
+      }}><Icon name="Trash" size={16} /> {sure ? `Apagar mesmo os ${ids.length}` : `Apagar ${ids.length} de ${monthLabel(m)}`}</button>
+    </section>
   );
 }
