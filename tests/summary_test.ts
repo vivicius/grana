@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { balanceOf, monthSummary } from "../src/domain/balances.ts";
+import { balanceOf, monthSummary, spendingByCategory } from "../src/domain/balances.ts";
 import { dailyYield } from "../src/domain/yields.ts";
 import { limitStatus } from "../src/domain/limits.ts";
 import type { Account, Category, Tx } from "../src/domain/types.ts";
@@ -67,4 +67,19 @@ Deno.test("limites: alerta a partir de 80%, estourou acima de 100%", () => {
   assertEquals(limitStatus(10000, 10000), "alerta");
   assertEquals(limitStatus(10001, 10000), "estourou");
   assertEquals(limitStatus(5000, null), "ok");
+});
+
+Deno.test("gastos por categoria pela data da compra: só despesas confirmadas, estorno desconta, maior primeiro", () => {
+  const t = (id: string, date: string, amount: number, categoryId: string | null, kind: Tx["kind"] = "despesa", status: Tx["status"] = "ok"): Tx => ({
+    id, date, amount, accountId: "a", kind, categoryId, description: id, name: id, status, source: "manual", createdAt: 0,
+  });
+  const txs = [
+    t("a", "2026-12-01", -1000, "food"), t("b", "2026-12-20", -300, "bus"), t("c", "2026-12-21", 200, "food"),
+    t("d", "2026-11-30", -999, "food"), t("e", "2026-12-02", -500, null), t("f", "2026-12-03", -50, null, "transferencia"),
+    t("g", "2026-12-04", -70, "food", "despesa", "previsto"), t("h", "2026-12-05", 900, "sal", "receita"),
+  ];
+  const r = spendingByCategory(txs, "2026-12-01", "2026-12-31");
+  assertEquals(r.slices, [{ categoryId: "food", amount: 800 }, { categoryId: null, amount: 500 }, { categoryId: "bus", amount: 300 }]);
+  assertEquals(r.total, 1600);
+  assertEquals(spendingByCategory(txs).total, 2599);
 });

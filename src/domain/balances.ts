@@ -66,3 +66,20 @@ export function monthSummary(month: string, accounts: Account[], txs: Tx[], _cat
     [...m].map(([categoryId, amount]) => ({ categoryId, amount })).filter((x) => x.amount !== 0).sort((a, b) => b.amount - a.amount);
   return { month, income, expense, net: income - expense, cardSpend, byCategory: sorted(exp), incomeByCategory: sorted(inc), txs: used };
 }
+
+export interface CategorySlice { categoryId: string | null; amount: number }
+
+/**
+ * Gastos por categoria pela data da compra (como em Lançamentos), de `from` a `to` (aaaa-mm-dd, inclusive; vazio = sem limite).
+ * Só despesas confirmadas; estorno desconta. Maior primeiro.
+ */
+export function spendingByCategory(txs: Tx[], from = "", to = ""): { total: number; slices: CategorySlice[] } {
+  const m = new Map<string | null, number>();
+  for (const t of txs) {
+    if (t.kind !== "despesa" || t.status !== "ok") continue;
+    if ((from && t.date < from) || (to && t.date > to)) continue;
+    m.set(t.categoryId, (m.get(t.categoryId) ?? 0) - t.amount);
+  }
+  const slices = [...m].map(([categoryId, amount]) => ({ categoryId, amount })).filter((x) => x.amount > 0).sort((a, b) => b.amount - a.amount);
+  return { total: slices.reduce((a, x) => a + x.amount, 0), slices };
+}

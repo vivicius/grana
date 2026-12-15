@@ -192,7 +192,10 @@ export default function Inicio() {
               );
             }))}
           </div>
-          {!limited.length && cur.byCategory.length > 0 && <a className="card-link" href="#/ajustes/categorias" style={{ marginTop: 8 }}>Definir limites por categoria</a>}
+          <div className="row wrap" style={{ gap: 12, marginTop: 8 }}>
+            <a className="card-link" href="#/planejamento">Ver na pizza <Icon name="CaretRight" size={14} /></a>
+            {!limited.length && cur.byCategory.length > 0 && <a className="card-link" href="#/ajustes/categorias">Definir limites por categoria</a>}
+          </div>
         </section>
       </div>
       {move && <MoveSheet {...move} onClose={() => setMove(null)} />}

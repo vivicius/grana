@@ -142,3 +142,57 @@ export function LineChart({ points, height = 180, color = "azul", format = brl }
     </div>
   );
 }
+
+export interface PieSlice { key: string; label: string; value: number; color: string; icon?: ReactNode } // color = nome do bloco
+
+/**
+ * Pizza com furo: fatias com contorno de tinta (como o resto do app), total no meio.
+ * Tocar/passar numa fatia ou numa linha da lista destaca e mostra o valor no meio.
+ */
+export function Pie({ slices, total, centerLabel = "Total", format = brl }: {
+  slices: PieSlice[]; total: number; centerLabel?: string; format?: (c: number) => string;
+}) {
+  const [hot, setHot] = useState<string | null>(null);
+  const R = 92, r = 52, C = 100;
+  let acc = 0;
+  const arcs = slices.map((sl) => {
+    const a0 = (acc / total) * Math.PI * 2;
+    acc += sl.value;
+    const a1 = (acc / total) * Math.PI * 2;
+    return { ...sl, a0, a1 };
+  });
+  const pt = (rad: number, a: number) => `${(C + rad * Math.sin(a)).toFixed(2)} ${(C - rad * Math.cos(a)).toFixed(2)}`;
+  const path = (a0: number, a1: number) => {
+    if (a1 - a0 >= Math.PI * 2 - 1e-6) a1 = a0 + Math.PI * 2 - 1e-4; // fatia única: círculo quase fechado
+    const big = a1 - a0 > Math.PI ? 1 : 0;
+    return `M ${pt(R, a0)} A ${R} ${R} 0 ${big} 1 ${pt(R, a1)} L ${pt(r, a1)} A ${r} ${r} 0 ${big} 0 ${pt(r, a0)} Z`;
+  };
+  const cur = arcs.find((a) => a.key === hot);
+  const pct = (v: number) => `${Math.round((v / total) * 100)}%`;
+  return (
+    <div className="pie">
+      <svg viewBox="0 0 200 200" role="img" aria-label={`${centerLabel}: ${format(total)}. ${slices.map((x) => `${x.label} ${format(x.value)} (${pct(x.value)})`).join(", ")}`}>
+        {arcs.map((a) => (
+          <path key={a.key} d={path(a.a0, a.a1)} fill={`var(--${a.color})`} stroke="var(--line)" strokeWidth={2} strokeLinejoin="round"
+            opacity={hot && hot !== a.key ? 0.35 : 1}
+            onMouseEnter={() => setHot(a.key)} onMouseLeave={() => setHot(null)} onClick={() => setHot(hot === a.key ? null : a.key)} style={{ cursor: "pointer", transition: "opacity .15s" }} />
+        ))}
+        <text x={C} y={C - 6} textAnchor="middle" className="pie-k">{cur ? cur.label : centerLabel}</text>
+        <text x={C} y={C + 14} textAnchor="middle" className="pie-v">{format(cur ? cur.value : total)}</text>
+        {cur && <text x={C} y={C + 30} textAnchor="middle" className="pie-k">{pct(cur.value)}</text>}
+      </svg>
+      <ul className="pie-list">
+        {arcs.map((a) => (
+          <li key={a.key}>
+            <button className={hot === a.key ? "on" : ""} onClick={() => setHot(hot === a.key ? null : a.key)} onMouseEnter={() => setHot(a.key)} onMouseLeave={() => setHot(null)}>
+              {a.icon ?? <i style={{ background: `var(--${a.color})` }} />}
+              <span className="grow ellipsis">{a.label}</span>
+              <b>{format(a.value)}</b>
+              <span className="muted pie-pct">{pct(a.value)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
