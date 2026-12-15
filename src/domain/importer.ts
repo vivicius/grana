@@ -157,6 +157,7 @@ export interface Draft {
   suggested: boolean; // uma regra preencheu nome/categoria
   duplicate: boolean; // já existe (mesmo id, ou lançado à mão com mesmo valor e data próxima)
   matchId?: string; // o lançamento manual que parece ser este
+  beforeStart?: boolean; // antes da data inicial da conta: entra só como histórico, não mexe no saldo
   confirmsForecast?: boolean; // é uma parcela que estava prevista
 }
 
@@ -185,7 +186,11 @@ export function toDrafts(rows: ParsedRow[], acc: Account, existing: Tx[], ctx: I
   const candidates = existing.filter((t) => t.accountId === acc.id && t.status === "ok" && !t.id.startsWith(ownPrefix) && !t.id.startsWith("inst_"));
   const used = new Set<string>();
 
-  const drafts: Draft[] = rows.map((r) => {
+  const drafts: Draft[] = rows.map((r): Draft => {
+    const d = draftOf(r);
+    return r.date < acc.initialDate ? { ...d, beforeStart: true } : d;
+  });
+  function draftOf(r: ParsedRow): Draft {
     const inst = parseInstallment(r.description);
     const { kind, peerAccountId } = guessKind(r.description, r.amount, acc, ctx.accounts);
     const rule = kind === "transferencia" ? null : matchRule(ctx.rules, r.description, r.amount);
@@ -209,18 +214,23 @@ export function toDrafts(rows: ParsedRow[], acc: Account, existing: Tx[], ctx: I
     }
     if (prev) return { tx, suggested: !!rule, duplicate: true };
 
+    // Lançado à mão: até 3 dias de diferença. Lançado no começo (fatura em aberto quando o app começou):
+    // todos têm a data do começo, então vale qualquer compra de até 40 dias antes.
+    const fits = (c: Tx) => {
+      const gap = daysBetween(r.date, c.date); // positivo = o lançamento é depois da linha do arquivo
+      return c.source === "inicial" ? gap >= -3 && gap <= 40 : Math.abs(gap) <= 3;
+    };
     let best: Tx | null = null;
     for (const c of candidates) {
-      if (used.has(c.id) || c.amount !== r.amount) continue;
-      const gap = Math.abs(daysBetween(c.date, r.date));
-      if (gap <= 3 && (!best || gap < Math.abs(daysBetween(best.date, r.date)))) best = c;
+      if (used.has(c.id) || c.amount !== r.amount || !fits(c)) continue;
+      if (!best || Math.abs(daysBetween(c.date, r.date)) < Math.abs(daysBetween(best.date, r.date))) best = c;
     }
     if (best) {
       used.add(best.id);
       return { tx, suggested: !!rule, duplicate: true, matchId: best.id };
     }
     return { tx, suggested: !!rule, duplicate: false };
-  });
+  }
 
   const taken = new Set([...byId.keys(), ...drafts.map((d) => d.tx.id)]);
   const projections: Tx[] = [];

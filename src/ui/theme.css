@@ -267,6 +267,10 @@ button.item:hover { background: color-mix(in srgb, var(--bg) 60%, transparent); 
 .chips { display: flex; gap: 7px; flex-wrap: wrap; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border: var(--border-thin); border-radius: var(--r-pill); background: var(--card); font-weight: 700; font-size: 13px; }
 .chip.on { background: var(--block, var(--amarelo)); color: var(--block-ink); }
+.chip { color: var(--ink); }
+/* dentro de um quadro colorido (que é claro nos dois temas) o chip fica claro com letra escura */
+.card.block .chip:not(.on) { background: color-mix(in srgb, #fff 72%, var(--block)); color: var(--block-ink); border-color: var(--block-ink); }
+.card.block .pill.soft { color: var(--block-ink); }
 .scroller { display: flex; gap: 7px; overflow-x: auto; padding: 3px 3px 6px; scrollbar-width: none; }
 .scroller::-webkit-scrollbar { display: none; }
 

@@ -117,3 +117,20 @@ Deno.test("regra sugere nome e categoria", () => {
   assertEquals(r.drafts[0].tx.categoryId, "food");
   assertEquals(r.drafts[0].suggested, true);
 });
+
+Deno.test("fatura em aberto lançada no começo não duplica quando o arquivo do cartão chega", () => {
+  const seed = (id: string, amount: number): Tx => ({
+    id, date: "2026-12-14", amount, accountId: "card", kind: "despesa", categoryId: "x", description: "Busão",
+    name: "Busão", status: "ok", source: "inicial", createdAt: 0,
+  });
+  const existing = [seed("s1", -625), seed("s2", -625), seed("s3", -7021)];
+  const r = toDrafts(cardFile("2026-12-08,Viacao,6.25\n2026-12-09,Viacao,6.25\n2026-12-10,Viacao,6.25\n2026-12-10,Ifood,70.21\n"), card, existing, ctx);
+  assertEquals(r.drafts.map((d) => d.duplicate), [true, true, false, true]);
+  assertEquals(r.drafts[3].matchId, "s3");
+});
+
+Deno.test("linha antes da data inicial da conta é marcada como só histórico", () => {
+  const late = { ...conta, initialDate: "2026-12-14" };
+  const c = toDrafts(parseStatement("x.csv", "Data,Valor,Identificador,Descrição\n13/12/2026,-10.00,a1,Padaria\n14/12/2026,-5.00,a2,Padaria\n").rows, late, [], { ...ctx, accounts: [late, card] });
+  assertEquals(c.drafts.map((d) => !!d.beforeStart), [true, false]);
+});

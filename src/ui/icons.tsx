@@ -7,7 +7,7 @@ import {
   MusicNotes, Newspaper, PawPrint, PencilSimple, PiggyBank, Pizza, Plus, PlusCircle, Popcorn, Receipt, Repeat, RocketLaunch,
   Scroll, ShoppingBag, ShoppingCart, SignOut, Sparkle, SquaresFour, Sun, Target, Taxi, Television, Trash, TrendDown, TrendUp,
   Tray, TShirt, UploadSimple, VinylRecord, Wallet, Warning, WifiHigh, X, Barbell, GameController, Airplane, Wrench, Baby,
-  Bicycle, Smiley, Student, Pill, Cigarette, Scissors, MagnifyingGlass, Export, type Icon as PhIcon, type IconWeight,
+  Bicycle, Smiley, Student, Pill, Cigarette, Scissors, MagnifyingGlass, Export, ArrowRight, type Icon as PhIcon, type IconWeight,
 } from "@phosphor-icons/react";
 
 const MAP: Record<string, PhIcon> = {
@@ -18,7 +18,7 @@ const MAP: Record<string, PhIcon> = {
   MusicNotes, Newspaper, PawPrint, PencilSimple, PiggyBank, Pizza, Plus, PlusCircle, Popcorn, Receipt, Repeat, RocketLaunch,
   Scroll, ShoppingBag, ShoppingCart, SignOut, Sparkle, SquaresFour, Sun, Target, Taxi, Television, Trash, TrendDown, TrendUp,
   Tray, TShirt, UploadSimple, VinylRecord, Wallet, Warning, WifiHigh, X, Barbell, GameController, Airplane, Wrench, Baby,
-  Bicycle, Smiley, Student, Pill, Cigarette, Scissors, MagnifyingGlass, Export,
+  Bicycle, Smiley, Student, Pill, Cigarette, Scissors, MagnifyingGlass, Export, ArrowRight,
 };
 
 /** Ícones oferecidos ao criar categoria, conta ou atalho. */

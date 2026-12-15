@@ -1,4 +1,5 @@
 // Importar extrato do Nubank: o app reconhece se é fatura ou conta, mostra a lista e você escolhe as categorias.
+import { balanceOf } from "../domain/balances.ts";
 import { useMemo, useState } from "react";
 import { newId, useStore } from "../data/store.tsx";
 import { dayLabel } from "../domain/dates.ts";
@@ -113,6 +114,11 @@ function Review({ loaded, onDone }: { loaded: Loaded; onDone: () => void }) {
   const blocked = chosen.filter((d) => d.tx.kind === "transferencia" && !st(d).peer);
   const visible = (showDup ? drafts : fresh).filter((d) => !onlyOpen || needsAnswer.includes(d));
   const total = chosen.reduce((a, d) => a + d.tx.amount, 0);
+  const history = fresh.filter((d) => d.beforeStart).length;
+  // como fica o saldo desta conta se importar o que está marcado (linhas antes do começo não contam)
+  const balNow = s.balance(accId);
+  const balAfter = acc ? balanceOf(acc, [...s.txs, ...chosen.filter((d) => !blocked.includes(d)).map((d) => d.tx)]) : balNow;
+  const isCard = acc?.type === "cartao";
 
   const save = () => {
     const txs: Tx[] = chosen.filter((d) => !blocked.includes(d)).map((d) => {
@@ -151,6 +157,13 @@ function Review({ loaded, onDone }: { loaded: Loaded; onDone: () => void }) {
             <div className="small">{fresh.length} novos · {dups.length} já lançados{projections.length ? ` · ${projections.length} parcelas futuras` : ""}</div>
           </div>
         </div>
+        <div className="between small" style={{ gap: 8 }}>
+          <span>{isCard ? "Em aberto no cartão" : `Saldo de ${acc?.name ?? ""}`}</span>
+          <span className="row" style={{ gap: 6 }}>
+            <Amount cents={isCard ? -balNow : balNow} /> <Icon name="ArrowRight" size={14} /> <Amount cents={isCard ? -balAfter : balAfter} className="strong" />
+          </span>
+        </div>
+        {history > 0 && <p className="muted tiny" style={{ margin: 0 }}>{history} {history === 1 ? "é" : "são"} de antes de {dayLabel(acc.initialDate)}, quando você começou: entra{history === 1 ? "" : "m"} só como histórico e não mexe{history === 1 ? "" : "m"} no saldo.</p>}
         <div className="row wrap" style={{ gap: 6 }}>
           {dups.length > 0 && <button className={`chip ${showDup ? "on" : ""}`} onClick={() => setShowDup(!showDup)}>{showDup ? "Esconder" : "Mostrar"} os já lançados</button>}
           {needsAnswer.length > 0 && <button className={`chip c-amarelo ${onlyOpen ? "on" : ""}`} onClick={() => setOnlyOpen(!onlyOpen)}>Só os {needsAnswer.length} sem resposta</button>}
@@ -177,6 +190,7 @@ function Review({ loaded, onDone }: { loaded: Loaded; onDone: () => void }) {
                         {d.tx.installment ? ` · parcela ${d.tx.installment.n}/${d.tx.installment.total}` : ""}
                         {d.duplicate ? (d.matchId ? " · parece o que você lançou à mão" : " · já importado") : ""}
                         {d.confirmsForecast ? " · confirma a parcela prevista" : ""}
+                        {d.beforeStart && !d.duplicate ? " · só histórico" : ""}
                       </div>
                       {isT ? (
                         <div className="row small" style={{ gap: 6 }}>
