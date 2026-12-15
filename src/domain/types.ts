@@ -23,6 +23,7 @@ export interface Account {
   ticker?: string;
   qty?: number | null; // quantidade de ações ou de BTC
   bond?: string;
+  invested?: number | null; // quanto você colocou ao todo até a data inicial (para o lucro de verdade); sem ele, conta desde o começo do app
 }
 
 export type TxKind = "despesa" | "receita" | "transferencia" | "rendimento" | "ajuste";
