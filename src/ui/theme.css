@@ -369,8 +369,8 @@ button.item:hover { background: color-mix(in srgb, var(--bg) 60%, transparent); 
 
 /* celular: saldo, fatura e contas do mês primeiro */
 @media (max-width: 899px) {
-  .dash > .o-hero { order: 0; } .dash > .o-fatura { order: 1; } .dash > .o-contas { order: 2; } .dash > .o-atalhos { order: 3; }
-  .dash > .o-btc { order: 4; } .dash > .o-mes { order: 5; } .dash > .o-chart { order: 6; }
+  .dash .o-hero { order: 0; } .dash .o-fatura { order: 1; } .dash .o-contas { order: 2; } .dash .o-atalhos { order: 3; }
+  .dash .o-btc { order: 4; } .dash .o-mes { order: 5; } .dash .o-chart { order: 6; }
 }
 .split.sub { grid-template-columns: repeat(3, 1fr); }
 .split.sub:has(> div:nth-child(4)) { grid-template-columns: repeat(2, 1fr); }
