@@ -13,3 +13,10 @@ Deno.test("registros públicos: sem endereço, sem caminho de documento", () => 
 Deno.test("resumo das gravações só com contagens", () => {
   assertEquals(countBy([{ c: "txs" }, { c: "txs" }, { c: "billInstances" }], (x) => x.c), { txs: 2, billInstances: 1 });
 });
+
+Deno.test("robô: o id vem do nome do documento quando o app não grava o campo", async () => {
+  const { rowOf } = await import("../robot/firestore.ts");
+  const row = rowOf({ name: "projects/p/databases/(default)/documents/users/u/accounts/conta_x", fields: { name: { stringValue: "Conta" } } });
+  assertEquals(row, { name: "Conta", id: "conta_x" });
+  assertEquals(rowOf({ name: "x/y/z", fields: { id: { stringValue: "z" } } }).id, "z");
+});

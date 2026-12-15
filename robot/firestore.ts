@@ -1,6 +1,15 @@
 // Cliente mínimo da API REST do Firestore para o robô.
 import { decodeFields, encodeFields, type FsValue } from "./codec.ts";
 
+type FsDoc = { name?: string; fields?: Record<string, FsValue> };
+
+/** Documento -> linha. O app não grava o campo `id` (é o nome do documento), então ele vem do nome. */
+export function rowOf(doc: FsDoc): Record<string, unknown> {
+  const o = decodeFields(doc.fields ?? {});
+  const fromName = doc.name?.split("/").pop();
+  return fromName && o.id == null ? { ...o, id: fromName } : o;
+}
+
 export class Firestore {
   readonly root: string;
   constructor(private project: string, private token: string) {
@@ -19,7 +28,7 @@ export class Firestore {
 
   async get<T>(path: string): Promise<T | null> {
     const d = await this.call("GET", `${this.root}/${path}`);
-    return d ? (decodeFields(d.fields ?? {}) as T) : null;
+    return d ? (rowOf(d) as T) : null;
   }
 
   /** Todos os documentos de uma coleção, sem os apagados (lápides). */
@@ -28,8 +37,8 @@ export class Firestore {
     let page = "";
     do {
       const d = await this.call("GET", `${this.root}/${path}?pageSize=1000${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`);
-      for (const doc of (d?.documents ?? []) as { fields?: Record<string, FsValue> }[]) {
-        const o = decodeFields(doc.fields ?? {});
+      for (const doc of (d?.documents ?? []) as FsDoc[]) {
+        const o = rowOf(doc);
         if (!o.del) out.push(o as T);
       }
       page = d?.nextPageToken ?? "";

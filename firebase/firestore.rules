@@ -16,8 +16,7 @@ service cloud.firestore {
         && col in ['accounts', 'txs', 'categories', 'bills', 'billInstances', 'rules', 'shortcuts', 'inbox'];
       allow create, update: if souDono(uid)
         && col in ['accounts', 'txs', 'categories', 'bills', 'billInstances', 'rules', 'shortcuts', 'inbox']
-        && request.resource.data.id == id
-        && carimbado();
+        && carimbado(); // o id é o nome do documento (o app não repete o campo dentro dele)
       allow delete: if souDono(uid);
     }
 
