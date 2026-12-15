@@ -8,6 +8,16 @@ import { CatDot, Money } from "./kit.tsx";
 import { TxRow } from "./parts.tsx";
 
 export type PiePeriod = "mes" | "passado" | "tudo";
+type Order = "data" | "antiga" | "maior" | "menor" | "nome";
+const ORDER_LABELS: [Order, string][] = [["data", "Mais recente"], ["antiga", "Mais antiga"], ["maior", "Maior valor"], ["menor", "Menor valor"], ["nome", "Nome (A–Z)"]];
+type T = { date: string; amount: number; name: string };
+const SORTS: Record<Order, (a: T, b: T) => number> = {
+  data: (a, b) => b.date.localeCompare(a.date) || a.amount - b.amount,
+  antiga: (a, b) => a.date.localeCompare(b.date) || a.amount - b.amount,
+  maior: (a, b) => a.amount - b.amount || b.date.localeCompare(a.date), // gasto é negativo: mais negativo = maior
+  menor: (a, b) => b.amount - a.amount || b.date.localeCompare(a.date),
+  nome: (a, b) => a.name.localeCompare(b.name, "pt-BR") || b.date.localeCompare(a.date),
+};
 const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 
 export function SpendingPie({ initial = "mes" }: { initial?: PiePeriod }) {
@@ -15,6 +25,7 @@ export function SpendingPie({ initial = "mes" }: { initial?: PiePeriod }) {
   const now = monthOf(s.today);
   const [period, setPeriod] = useState<PiePeriod>(initial);
   const [picked, setPicked] = useState<string | null>(null);
+  const [order, setOrder] = useState<Order>("data");
   const month = period === "tudo" ? undefined : period === "passado" ? shiftMonth(now, -1) : now;
   const pie = useMemo(() => {
     const { total, slices } = spendingByCategory(s.txs, s.accById, month);
@@ -33,8 +44,8 @@ export function SpendingPie({ initial = "mes" }: { initial?: PiePeriod }) {
   const list = useMemo(() => {
     if (!sel) return [];
     const has = (k: string) => sel.key === "outros" ? pie.restIds.has(k) : k === sel.key;
-    return s.txs.filter((t) => isSpendIn(t, month, s.accById) && has(t.categoryId ?? "none")).sort((a, b) => b.date.localeCompare(a.date) || a.amount - b.amount);
-  }, [sel, pie.restIds, s.txs, s.accById, month]);
+    return s.txs.filter((t) => isSpendIn(t, month, s.accById) && has(t.categoryId ?? "none")).sort(SORTS[order]);
+  }, [sel, pie.restIds, s.txs, s.accById, month, order]);
   return (
     <>
       <div className="chips" style={{ marginBottom: 12 }}>
@@ -46,6 +57,12 @@ export function SpendingPie({ initial = "mes" }: { initial?: PiePeriod }) {
       {sel && (
         <div className="pie-detail" aria-live="polite">
           <div className="card-head"><h3>{sel.label} · {list.length} {list.length === 1 ? "gasto" : "gastos"}</h3><b className="small"><Money cents={sel.value} /></b></div>
+          <label className="row small" style={{ gap: 8 }}>
+            <span className="muted">Ordenar por</span>
+            <select className="select sm" value={order} onChange={(e) => setOrder(e.target.value as Order)} aria-label="Ordenar por">
+              {ORDER_LABELS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </label>
           <ul className="list">{list.map((t) => <TxRow key={t.id} tx={t} showDate />)}</ul>
           <button className="btn sm ghost" onClick={() => setPicked(null)}>Fechar lista</button>
         </div>

@@ -426,3 +426,4 @@ button.item:hover { background: color-mix(in srgb, var(--bg) 60%, transparent); 
 .pie-detail h3 { margin: 0; font-size: 15px; }
 .pie-detail .list { max-height: 360px; overflow: auto; }
 .pie-detail .btn { justify-self: start; }
+.pie-detail .select.sm { width: auto; min-height: 32px; padding: 4px 30px 4px 10px; font-size: 13px; }
