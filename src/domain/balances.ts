@@ -1,4 +1,5 @@
-import { isPreAppPayment, itemInvoiceMonth } from "./card.ts";
+import { itemInvoiceMonth } from "./card.ts";
+import { inStartingValue } from "./start.ts";
 import { monthOf } from "./dates.ts";
 import type { Account, Category, Market, Tx } from "./types.ts";
 
@@ -6,9 +7,8 @@ import type { Account, Category, Market, Tx } from "./types.ts";
 export function balanceOf(acc: Account, txs: Tx[], upTo?: string): number {
   let s = acc.initial;
   for (const t of txs) {
-    if (t.accountId !== acc.id || t.status !== "ok" || t.date < acc.initialDate) continue;
+    if (t.accountId !== acc.id || t.status !== "ok" || inStartingValue(acc, t)) continue;
     if (upTo && t.date > upTo) continue;
-    if (acc.type === "cartao" && isPreAppPayment(t, acc)) continue;
     s += t.amount;
   }
   return s;

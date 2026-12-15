@@ -1,6 +1,7 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
 import { cleanName, parseStatement, suggestPattern, toDrafts } from "../src/domain/importer.ts";
 import { matchRule } from "../src/domain/rules.ts";
+import { balanceOf } from "../src/domain/balances.ts";
 import type { Account, Rule, Tx } from "../src/domain/types.ts";
 
 const conta: Account = { id: "conta", name: "Nubank", type: "conta", icon: "bank", color: "roxo", initial: 0, initialDate: "2026-01-01", order: 0 };
@@ -129,8 +130,23 @@ Deno.test("fatura em aberto lançada no começo não duplica quando o arquivo do
   assertEquals(r.drafts[3].matchId, "s3");
 });
 
-Deno.test("linha antes da data inicial da conta é marcada como só histórico", () => {
-  const late = { ...conta, initialDate: "2026-12-14" };
-  const c = toDrafts(parseStatement("x.csv", "Data,Valor,Identificador,Descrição\n13/12/2026,-10.00,a1,Padaria\n14/12/2026,-5.00,a2,Padaria\n").rows, late, [], { ...ctx, accounts: [late, card] });
-  assertEquals(c.drafts.map((d) => !!d.beforeStart), [true, false]);
+Deno.test("extrato até o dia do saldo inicial é só histórico (o saldo do fim do dia já inclui), lançamento à mão no dia conta", () => {
+  const late = { ...conta, initialDate: "2026-12-14", initial: 3503 };
+  const c = toDrafts(parseStatement("x.csv", "Data,Valor,Identificador,Descrição\n13/12/2026,-10.00,a1,Padaria\n14/12/2026,-5.00,a2,Padaria\n15/12/2026,-2.00,a3,Padaria\n").rows, late, [], { ...ctx, accounts: [late, card] });
+  assertEquals(c.drafts.map((d) => !!d.beforeStart), [true, true, false]);
+  const manual: Tx = { id: "m", date: "2026-12-14", amount: -100, accountId: "conta", kind: "despesa", categoryId: null, description: "x", name: "x", status: "ok", source: "manual", createdAt: 0 };
+  assertEquals(balanceOf(late, [...c.drafts.map((d) => d.tx), manual]), 3503 - 200 - 100);
+});
+
+Deno.test("fatura real chega: anotados no começo que ela não confirmou saem, e o total vira o da fatura", () => {
+  const start = { ...card, initialDate: "2026-12-08" };
+  const seed = (id: string, amount: number, name: string): Tx => ({
+    id, date: "2026-12-14", amount, accountId: "card", kind: "despesa", categoryId: "x", description: name, name, status: "ok", source: "inicial", createdAt: 0,
+  });
+  const existing = [seed("s1", -625, "Busão"), seed("s2", -1350, "Lasanha")]; // lasanha foi anotada com valor errado
+  const r = toDrafts(cardFile("2026-12-09,Viacao,6.25\n2026-12-10,Pontinho do Beco,13.70\n2026-12-05,Compra antiga,9.00\n"), start, existing, { ...ctx, accounts: [conta, start] });
+  assertEquals(r.staleSeeds.map((t) => t.id), ["s2"]);
+  assertEquals(r.drafts.map((d) => [d.duplicate, !!d.beforeStart]), [[true, false], [false, false], [false, true]]);
+  const after = [...existing.filter((t) => t.id !== "s2"), ...r.drafts.filter((d) => !d.duplicate).map((d) => d.tx)];
+  assertEquals(balanceOf(start, after), -625 - 1370); // a compra de 05/12 era da fatura anterior
 });

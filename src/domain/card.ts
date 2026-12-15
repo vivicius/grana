@@ -54,6 +54,13 @@ export function isPreAppPayment(t: Tx, card: Account): boolean {
   return paymentInvoiceMonth(t, cd, dd) < invoiceOf(card.initialDate, cd, dd).month;
 }
 
+/** Compra de uma fatura de antes do app: ela já estava na fatura que você pagou antes de começar aqui. */
+export function isPreAppItem(t: Tx, card: Account): boolean {
+  if (isPayment(t) || card.type !== "cartao") return false;
+  const cd = card.closingDay ?? 7, dd = card.dueDay ?? 14;
+  return itemInvoiceMonth(t, cd, dd) < invoiceOf(card.initialDate, cd, dd).month;
+}
+
 export function buildInvoices(card: Account, txs: Tx[], today = todayFn()): Invoice[] {
   const cd = card.closingDay ?? 7;
   const dd = card.dueDay ?? 14;
@@ -64,7 +71,7 @@ export function buildInvoices(card: Account, txs: Tx[], today = todayFn()): Invo
   const pays = new Map<string, Tx[]>();
   const push = (map: Map<string, Tx[]>, k: string, t: Tx) => map.set(k, [...(map.get(k) ?? []), t]);
   for (const t of own) {
-    if (isPreAppPayment(t, card)) continue;
+    if (isPreAppPayment(t, card) || isPreAppItem(t, card)) continue;
     if (isPayment(t)) push(pays, paymentInvoiceMonth(t, cd, dd), t);
     else push(items, itemInvoiceMonth(t, cd, dd), t);
   }

@@ -82,8 +82,9 @@ function Review({ loaded, onDone }: { loaded: Loaded; onDone: () => void }) {
   const acc = s.accById.get(accId)!;
   const [showDup, setShowDup] = useState(false);
   const [onlyOpen, setOnlyOpen] = useState(false);
+  const [dropSeeds, setDropSeeds] = useState(true);
 
-  const { drafts, projections } = useMemo(
+  const { drafts, projections, staleSeeds } = useMemo(
     () => toDrafts(loaded.rows, acc, s.txs, { accounts: s.accounts, rules: s.rules, now: Date.now() }),
     // recalcula só quando muda o arquivo ou a conta (não a cada lançamento novo)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -110,14 +111,17 @@ function Review({ loaded, onDone }: { loaded: Loaded; onDone: () => void }) {
   const fresh = drafts.filter((d) => !d.duplicate);
   const dups = drafts.filter((d) => d.duplicate);
   const chosen = drafts.filter((d) => st(d).include);
-  const needsAnswer = chosen.filter((d) => (d.tx.kind === "transferencia" && !st(d).peer) || (d.tx.kind !== "transferencia" && d.tx.kind !== "rendimento" && !st(d).categoryId));
-  const blocked = chosen.filter((d) => d.tx.kind === "transferencia" && !st(d).peer);
+  // transferência antiga (só histórico) pode ficar sem a outra conta: não mexe em saldo nenhum
+  const needsAnswer = chosen.filter((d) => (d.tx.kind === "transferencia" && !st(d).peer && !d.beforeStart) || (d.tx.kind !== "transferencia" && d.tx.kind !== "rendimento" && !st(d).categoryId));
+  const blocked = chosen.filter((d) => d.tx.kind === "transferencia" && !st(d).peer && !d.beforeStart);
+  const drop = dropSeeds ? staleSeeds : [];
   const visible = (showDup ? drafts : fresh).filter((d) => !onlyOpen || needsAnswer.includes(d));
   const total = chosen.reduce((a, d) => a + d.tx.amount, 0);
   const history = fresh.filter((d) => d.beforeStart).length;
   // como fica o saldo desta conta se importar o que está marcado (linhas antes do começo não contam)
   const balNow = s.balance(accId);
-  const balAfter = acc ? balanceOf(acc, [...s.txs, ...chosen.filter((d) => !blocked.includes(d)).map((d) => d.tx)]) : balNow;
+  const dropIds = new Set(drop.map((t) => t.id));
+  const balAfter = acc ? balanceOf(acc, [...s.txs.filter((t) => !dropIds.has(t.id)), ...chosen.filter((d) => !blocked.includes(d)).map((d) => d.tx)]) : balNow;
   const isCard = acc?.type === "cartao";
 
   const save = () => {
@@ -136,6 +140,7 @@ function Review({ loaded, onDone }: { loaded: Loaded; onDone: () => void }) {
       pats.add(key);
       rules.push({ id: newId(), pattern, amount: null, name: d.tx.name, categoryId: r.categoryId });
     }
+    if (drop.length) s.removeIds("txs", drop.map((t) => t.id));
     s.importTxs(txs, projections, rules);
     if (loaded.inboxId) s.remove("inbox", loaded.inboxId);
     toast(`${txs.length} lançamento${txs.length === 1 ? "" : "s"} importado${txs.length === 1 ? "" : "s"}${rules.length ? ` · ${rules.length} regra${rules.length > 1 ? "s" : ""} nova${rules.length > 1 ? "s" : ""}` : ""}`);
@@ -163,7 +168,16 @@ function Review({ loaded, onDone }: { loaded: Loaded; onDone: () => void }) {
             <Amount cents={isCard ? -balNow : balNow} /> <Icon name="ArrowRight" size={14} /> <Amount cents={isCard ? -balAfter : balAfter} className="strong" />
           </span>
         </div>
-        {history > 0 && <p className="muted tiny" style={{ margin: 0 }}>{history} {history === 1 ? "é" : "são"} de antes de {dayLabel(acc.initialDate)}, quando você começou: entra{history === 1 ? "" : "m"} só como histórico e não mexe{history === 1 ? "" : "m"} no saldo.</p>}
+        {history > 0 && <p className="muted tiny" style={{ margin: 0 }}>{history} já {history === 1 ? "está" : "estão"} dentro do valor que você informou no começo ({isCard ? "faturas de antes" : `até ${dayLabel(acc.initialDate)}`}): entra{history === 1 ? "" : "m"} só como histórico, sem mexer no saldo.</p>}
+        {staleSeeds.length > 0 && (
+          <div className="stack-sm" style={{ gap: 4 }}>
+            <label className="row small" style={{ alignItems: "flex-start" }}>
+              <input type="checkbox" checked={dropSeeds} onChange={(e) => setDropSeeds(e.target.checked)} style={{ marginTop: 2 }} />
+              <span>Trocar {staleSeeds.length === 1 ? "o gasto anotado" : `os ${staleSeeds.length} gastos anotados`} no começo que a fatura não confirmou pelos de verdade do arquivo:</span>
+            </label>
+            <div className="muted tiny">{staleSeeds.map((t) => `${t.name} ${brl(-t.amount)}`).join(" · ")}</div>
+          </div>
+        )}
         <div className="row wrap" style={{ gap: 6 }}>
           {dups.length > 0 && <button className={`chip ${showDup ? "on" : ""}`} onClick={() => setShowDup(!showDup)}>{showDup ? "Esconder" : "Mostrar"} os já lançados</button>}
           {needsAnswer.length > 0 && <button className={`chip c-amarelo ${onlyOpen ? "on" : ""}`} onClick={() => setOnlyOpen(!onlyOpen)}>Só os {needsAnswer.length} sem resposta</button>}

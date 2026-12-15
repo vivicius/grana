@@ -16,7 +16,15 @@ async function json(url: string, headers: Record<string, string> = {}, tries = 2
       await new Promise((ok) => setTimeout(ok, 2000));
       continue;
     }
-    if (r.ok) return r.json();
+    if (r.ok) {
+      // às vezes o Banco Central responde 200 com uma página XML de erro: conta como falha passageira
+      const text = await r.text();
+      try { return JSON.parse(text); } catch {
+        if (i >= tries) throw new Error(`resposta não é JSON ${url}`);
+        await new Promise((ok) => setTimeout(ok, 3000));
+        continue;
+      }
+    }
     await r.body?.cancel();
     if (!transient(r.status) || i >= tries) throw new Error(`${r.status} ${url}`);
     await new Promise((ok) => setTimeout(ok, 2000));

@@ -1,5 +1,6 @@
 // Leitura de extratos do Nubank (CSV da conta, CSV da fatura, OFX) e montagem da lista de revisão.
-import { invoiceOf } from "./card.ts";
+import { invoiceOf, itemInvoiceMonth } from "./card.ts";
+import { inStartingValue } from "./start.ts";
 import { daysBetween } from "./dates.ts";
 import { installmentGroup, installmentId, parseInstallment, projectInstallments } from "./installments.ts";
 import { parseBRL } from "./money.ts";
@@ -157,7 +158,7 @@ export interface Draft {
   suggested: boolean; // uma regra preencheu nome/categoria
   duplicate: boolean; // já existe (mesmo id, ou lançado à mão com mesmo valor e data próxima)
   matchId?: string; // o lançamento manual que parece ser este
-  beforeStart?: boolean; // antes da data inicial da conta: entra só como histórico, não mexe no saldo
+  beforeStart?: boolean; // já está dentro do valor do começo da conta: entra só como histórico, não mexe no saldo
   confirmsForecast?: boolean; // é uma parcela que estava prevista
 }
 
@@ -166,7 +167,7 @@ export interface ImportContext { accounts: Account[]; rules: Rule[]; now: number
 export const importId = (accountId: string, externalId: string) => `imp_${accountId}_${hash(externalId)}`;
 
 /** Monta a lista de revisão: ids estáveis, repetidos marcados, parcelas futuras projetadas. */
-export function toDrafts(rows: ParsedRow[], acc: Account, existing: Tx[], ctx: ImportContext): { drafts: Draft[]; projections: Tx[] } {
+export function toDrafts(rows: ParsedRow[], acc: Account, existing: Tx[], ctx: ImportContext): { drafts: Draft[]; projections: Tx[]; staleSeeds: Tx[] } {
   const byId = new Map(existing.map((t) => [t.id, t]));
   const cd = acc.closingDay ?? 7, dd = acc.dueDay ?? 14;
 
@@ -188,7 +189,7 @@ export function toDrafts(rows: ParsedRow[], acc: Account, existing: Tx[], ctx: I
 
   const drafts: Draft[] = rows.map((r): Draft => {
     const d = draftOf(r);
-    return r.date < acc.initialDate ? { ...d, beforeStart: true } : d;
+    return inStartingValue(acc, d.tx) ? { ...d, beforeStart: true } : d;
   });
   function draftOf(r: ParsedRow): Draft {
     const inst = parseInstallment(r.description);
@@ -243,7 +244,13 @@ export function toDrafts(rows: ParsedRow[], acc: Account, existing: Tx[], ctx: I
       projections.push(p);
     }
   }
-  return { drafts, projections };
+
+  // Fatura em aberto quando o app começou: os gastos anotados à mão que o arquivo da mesma fatura não confirmou
+  // eram aproximações (valor digitado diferente, por exemplo). O arquivo é a fatura de verdade, então saem.
+  const staleSeeds = acc.type === "cartao" && fileInvoice
+    ? existing.filter((t) => t.accountId === acc.id && t.source === "inicial" && t.status === "ok" && !used.has(t.id) && itemInvoiceMonth(t, cd, dd) === fileInvoice)
+    : [];
+  return { drafts, projections, staleSeeds };
 }
 
 /** O que gravar: os itens escolhidos, a outra ponta das transferências e as parcelas futuras com a categoria escolhida. */
