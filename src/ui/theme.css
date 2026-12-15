@@ -387,3 +387,18 @@ button.item:hover { background: color-mix(in srgb, var(--bg) 60%, transparent); 
 .pie-list i { width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid var(--line); flex: none; }
 .pie-pct { width: 36px; text-align: right; font-size: 12px; }
 @media (max-width: 520px) { .pie { grid-template-columns: 1fr; } .pie svg { max-width: 220px; margin: 0 auto; } }
+
+/* Início: duas colunas que empilham os cartões (sem buracos entre alturas diferentes) */
+.dash-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+@media (max-width: 899px) { .dash-col { display: contents; } }
+@media (min-width: 900px) {
+  .dash > .o-atalhos { align-self: stretch; display: flex; flex-direction: column; }
+  .dash > .o-atalhos .quick { flex: 1; grid-auto-rows: 1fr; }
+}
+@media (min-width: 900px) and (max-width: 1180px) {
+  .dash > .o-atalhos { grid-column: span 12; }
+  .dash > .dash-col.s5, .dash > .dash-col.s7 { grid-column: span 6; }
+}
+/* a pizza empilha quando o cartão é estreito */
+.o-mes { container-type: inline-size; }
+@container (max-width: 480px) { .pie { grid-template-columns: 1fr; } .pie svg { max-width: 220px; margin: 0 auto; } }
