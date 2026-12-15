@@ -18,6 +18,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write # para pedir ao Google um acesso temporário (sem chave guardada em lugar nenhum)
 
 concurrency:
   group: robo
@@ -27,24 +28,41 @@ jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      CONFIGURADO: ${{ secrets.OWNER_UID != '' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: denoland/setup-deno@v2
+      - name: Robô configurado?
+        if: env.CONFIGURADO != 'true'
+        run: echo "::notice::Robô ainda não configurado (falta o segredo OWNER_UID). Nada a fazer."
+      - if: env.CONFIGURADO == 'true'
+        uses: actions/checkout@v4
+      - name: Acesso temporário ao Google (federação de identidade, conta grana-robo)
+        if: env.CONFIGURADO == 'true'
+        id: google
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/824246667972/locations/global/workloadIdentityPools/github/providers/grana
+          service_account: grana-robo@grana-bdd9a.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_lifetime: 900s
+          access_token_scopes: https://www.googleapis.com/auth/datastore,https://www.googleapis.com/auth/firebase.messaging
+          create_credentials_file: false
+          export_environment_variables: false
+      - if: env.CONFIGURADO == 'true'
+        uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
       - name: Rodar
+        if: env.CONFIGURADO == 'true'
         env:
-          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          FIREBASE_PROJECT: grana-bdd9a
           OWNER_UID: ${{ secrets.OWNER_UID }}
           BRAPI_TOKEN: ${{ secrets.BRAPI_TOKEN }}
           EVENT_JOB: ${{ github.event.inputs.job }}
           EVENT_DRY: ${{ github.event.inputs.seco }}
           SCHEDULE: ${{ github.event.schedule }}
         run: |
-          if [ -z "$FIREBASE_SA" ] || [ -z "$OWNER_UID" ]; then
-            echo "::notice::Robô ainda não configurado (faltam os segredos FIREBASE_SA e OWNER_UID). Nada a fazer."
-            exit 0
-          fi
           JOB="$EVENT_JOB"
           if [ -z "$JOB" ]; then
             if [ "$SCHEDULE" = "40 2 * * *" ]; then JOB=daily; else JOB=market; fi

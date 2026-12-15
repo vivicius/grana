@@ -44,8 +44,12 @@ deno task icons    # refaz os ícones
 4. **Regras:** cole `firebase/firestore.rules` em *Firestore* › *Regras*, troque os dois UIDs e publique. **Não** salve os UIDs no repositório.
 5. **Chave da API (opcional, recomendado):** no Google Cloud Console › *Credenciais*, restrinja a chave do navegador aos sites `https://vivicius.github.io/*` e `http://127.0.0.1:5173/*`.
 6. **GitHub:** repositório `vivicius/grana` público, com Pages ligado em *Settings* › *Pages* › *GitHub Actions*. Em *Settings* › *Secrets and variables* › *Actions*:
-   - `FIREBASE_SA`: o JSON inteiro de *Configurações do projeto* › *Contas de serviço* › *Gerar nova chave privada*. Depois guarde o arquivo em `C:\Financas-segredos\` ou apague; nunca deixe em Downloads.
    - `OWNER_UID`: seu UID.
+   - **Não há chave do Google guardada no GitHub.** O robô entra pela *federação de identidade*: a cada execução o
+     Actions prova ao Google que é o repositório `vivicius/grana` (branch `main`) e recebe 15 min de acesso da conta
+     `grana-robo`, que só tem os papéis *Usuário do Cloud Datastore* e *Administrador da API Firebase Cloud Messaging*.
+     Configuração (Cloud Shell): pool `github`, provedor `grana` com condição no id do repositório e do dono, e o papel
+     *Workload Identity User* da `grana-robo` liberado só para `attribute.repository/vivicius/grana`.
    - `BRAPI_TOKEN` (opcional): chave grátis de brapi.dev, para cotações de BDRs que o Yahoo não tem. Sem ela, atualize o valor à mão.
 7. **Celular:** abra `https://vivicius.github.io/grana/` no Chrome do Android › menu › *Instalar app*. Depois Ajustes › Geral › *Ligar notificações neste aparelho*.
 
