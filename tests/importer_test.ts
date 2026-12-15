@@ -150,3 +150,12 @@ Deno.test("fatura real chega: anotados no começo que ela não confirmou saem, e
   const after = [...existing.filter((t) => t.id !== "s2"), ...r.drafts.filter((d) => !d.duplicate).map((d) => d.tx)];
   assertEquals(balanceOf(start, after), -625 - 1370); // a compra de 05/12 era da fatura anterior
 });
+
+Deno.test("fatura antiga não rouba os anotados da fatura em aberto", () => {
+  const start = { ...card, initialDate: "2026-12-08" };
+  const seed: Tx = { id: "s1", date: "2026-12-14", amount: -625, accountId: "card", kind: "despesa", categoryId: "bus", description: "Busão", name: "Busão", status: "ok", source: "inicial", createdAt: 0 };
+  const old = toDrafts(cardFile("2026-12-05,Viacao,6.25\n"), start, [seed], { ...ctx, accounts: [conta, start] });
+  assertEquals([old.drafts[0].duplicate, !!old.drafts[0].beforeStart, old.staleSeeds.length], [false, true, 0]);
+  const cur = toDrafts(cardFile("2026-12-09,Viacao,6.25\n"), start, [seed], { ...ctx, accounts: [conta, start] });
+  assertEquals(cur.drafts[0].matchId, "s1");
+});

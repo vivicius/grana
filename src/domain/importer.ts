@@ -217,9 +217,13 @@ export function toDrafts(rows: ParsedRow[], acc: Account, existing: Tx[], ctx: I
 
     // Lançado à mão: até 3 dias de diferença. Lançado no começo (fatura em aberto quando o app começou):
     // todos têm a data do começo, então vale qualquer compra de até 40 dias antes.
+    // No cartão, o anotado no começo só vale para compras da mesma fatura (uma fatura antiga tem os mesmos busões de R$ 6,25).
+    const rowInvoice = acc.type === "cartao" ? itemInvoiceMonth(tx, cd, dd) : null;
     const fits = (c: Tx) => {
       const gap = daysBetween(r.date, c.date); // positivo = o lançamento é depois da linha do arquivo
-      return c.source === "inicial" ? gap >= -3 && gap <= 40 : Math.abs(gap) <= 3;
+      if (c.source !== "inicial") return Math.abs(gap) <= 3;
+      if (rowInvoice && itemInvoiceMonth(c, cd, dd) !== rowInvoice) return false;
+      return gap >= -3 && gap <= 40;
     };
     let best: Tx | null = null;
     for (const c of candidates) {
