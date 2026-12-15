@@ -10,7 +10,7 @@ function csp(): Plugin {
   const policy = [
     "default-src 'self'",
     "script-src 'self' https://apis.google.com", // login do Google (janela de login)
-    "connect-src 'self' https://*.googleapis.com https://api.binance.com https://api.alternative.me",
+    "connect-src 'self' https://*.googleapis.com https://api.binance.com wss://stream.binance.com:9443 https://api.alternative.me", // preço ao vivo do Bitcoin (src/data/live.ts)
     `frame-src ${auth} https://accounts.google.com`,
     "img-src 'self' data: blob: https://*.googleusercontent.com",
     "style-src 'self' 'unsafe-inline'",
