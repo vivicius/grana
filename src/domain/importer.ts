@@ -1,0 +1,259 @@
+// Leitura de extratos do Nubank (CSV da conta, CSV da fatura, OFX) e montagem da lista de revisão.
+import { invoiceOf } from "./card.ts";
+import { daysBetween } from "./dates.ts";
+import { installmentGroup, installmentId, parseInstallment, projectInstallments } from "./installments.ts";
+import { parseBRL } from "./money.ts";
+import { matchRule } from "./rules.ts";
+import { hash, normalize, titleCase } from "./text.ts";
+import type { Account, Rule, Tx, TxKind } from "./types.ts";
+
+export type FileKind = "conta" | "cartao" | "desconhecido";
+export interface ParsedRow { date: string; amount: number; description: string; externalId: string }
+export interface ParseResult { kind: FileKind; rows: ParsedRow[] }
+
+/** CSV com aspas ("a, b" fica num campo só). Detecta , ou ; como separador. */
+export function parseCsv(text: string): string[][] {
+  text = text.replace(/^﻿/, "");
+  const firstLine = text.split(/\r?\n/, 1)[0] ?? "";
+  const sep = (firstLine.match(/;/g)?.length ?? 0) > (firstLine.match(/,/g)?.length ?? 0) ? ";" : ",";
+  const rows: string[][] = [];
+  let row: string[] = [], field = "", quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') { field += '"'; i++; }
+      else if (ch === '"') quoted = false;
+      else field += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === sep) { row.push(field); field = ""; }
+    else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(field);
+      if (row.some((f) => f.trim() !== "")) rows.push(row);
+      row = []; field = "";
+    } else field += ch;
+  }
+  row.push(field);
+  if (row.some((f) => f.trim() !== "")) rows.push(row);
+  return rows.map((r) => r.map((f) => f.trim()));
+}
+
+/** "01/11/2026" | "2026-11-01" | "20261101..." -> "2026-11-01" */
+export function parseDate(s: string): string {
+  let m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  m = s.match(/^(\d{4})(\d{2})(\d{2})/);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  throw new Error(`Data que não entendi: "${s}"`);
+}
+
+function cents(s: string): number {
+  const v = parseBRL(s);
+  if (v === null) throw new Error(`Valor que não entendi: "${s}"`);
+  return v;
+}
+
+/** Linhas sem identificador (fatura do cartão): id por data|valor|texto, repetições viram #1, #2… */
+function withIds(rows: (Omit<ParsedRow, "externalId"> & { id: string })[]): ParsedRow[] {
+  if (rows.every((r) => r.id)) return rows.map(({ id, ...r }) => ({ ...r, externalId: id }));
+  const seen = new Map<string, number>();
+  return rows.map(({ id: _id, ...r }) => {
+    const base = `${r.date}|${r.amount}|${r.description}`;
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    return { ...r, externalId: `${base}#${n}` };
+  });
+}
+
+const findCol = (header: string[], ...names: string[]) =>
+  header.findIndex((h) => names.some((n) => normalize(h).toLowerCase().startsWith(n)));
+
+function fromCsv(text: string): ParseResult {
+  const rows = parseCsv(text);
+  if (rows.length < 2) throw new Error("Esse arquivo não tem lançamentos.");
+  const header = rows[0];
+  const iDate = findCol(header, "data", "date");
+  const iAmount = findCol(header, "valor", "amount", "value");
+  const iDesc = findCol(header, "descri", "title", "titulo", "historico", "memo", "estabelecimento");
+  const iId = findCol(header, "identificador", "id");
+  if (iDate < 0 || iAmount < 0 || iDesc < 0) throw new Error(`Não reconheci as colunas: ${header.join(", ")}`);
+  // Fatura do Nubank: colunas em inglês (date,title,amount) e a compra vem positiva.
+  const isCard = header.some((h) => h.toLowerCase() === "title");
+  const kind: FileKind = isCard ? "cartao" : iId >= 0 ? "conta" : "desconhecido";
+  return {
+    kind,
+    rows: withIds(rows.slice(1).map((r) => ({
+      date: parseDate(r[iDate]),
+      amount: cents(r[iAmount]) * (isCard ? -1 : 1),
+      description: r[iDesc],
+      id: iId >= 0 ? r[iId] ?? "" : "",
+    }))),
+  };
+}
+
+function fromOfx(text: string): ParseResult {
+  const tag = (block: string, name: string) => block.match(new RegExp(`<${name}>([^<\\r\\n]*)`, "i"))?.[1].trim() ?? "";
+  const blocks = text.split(/<STMTTRN>/i).slice(1);
+  if (!blocks.length) throw new Error("Esse OFX não tem lançamentos.");
+  return {
+    kind: /<CREDITCARDMSGSRSV1>/i.test(text) ? "cartao" : "conta",
+    rows: withIds(blocks.map((b) => ({
+      date: parseDate(tag(b, "DTPOSTED")),
+      amount: cents(tag(b, "TRNAMT")),
+      description: tag(b, "MEMO") || tag(b, "NAME"),
+      id: tag(b, "FITID"),
+    }))),
+  };
+}
+
+/** Lê o arquivo e diz se é fatura do cartão ou extrato da conta. */
+export function parseStatement(fileName: string, text: string): ParseResult {
+  if (/\.ofx$/i.test(fileName) || /<OFX>/i.test(text)) return fromOfx(text);
+  return fromCsv(text);
+}
+
+const PREFIX = /^(compra no d[ée]bito( via nupay)?|compra no cr[ée]dito|pagamento de boleto efetuado|pagamento efetuado|transfer[êe]ncia (enviada|recebida)( pelo pix)?|pix (enviado|recebido)|d[ée]bito em conta)\s*-\s*/i;
+
+/** "Compra no débito - VIACAO CENTRAL" -> "Viacao Central"; "Ifood *Ifood" -> "Ifood" */
+export function cleanName(desc: string): string {
+  let s = desc.replace(PREFIX, "").split(/\s+-\s+/)[0].trim();
+  if (s.includes("*")) {
+    const [a, b] = s.split("*", 2).map((x) => x.trim());
+    s = a.length >= 3 ? a : b || a;
+  }
+  return titleCase(s.replace(/\s+/g, " ").trim()) || desc.trim();
+}
+
+/** Trecho para "lembrar": sem prefixos do banco, sem números e pontuação. */
+export function suggestPattern(desc: string): string {
+  return desc
+    .replace(PREFIX, "")
+    .split(/\s+-\s+/)[0]
+    .replace(/[•*\d./-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toUpperCase()
+    .slice(0, 30);
+}
+
+/** Tipo provável do lançamento e, se for transferência, a outra conta. */
+export function guessKind(desc: string, amount: number, acc: Account, accounts: Account[]): { kind: TxKind; peerAccountId?: string } {
+  const d = normalize(desc);
+  const first = (t: Account["type"]) => accounts.find((a) => a.type === t && !a.archived)?.id;
+  if (acc.type === "cartao") {
+    if (amount > 0 && /PAGAMENTO (RECEBIDO|DA FATURA|EFETUADO)/.test(d)) return { kind: "transferencia", peerAccountId: first("conta") };
+    return { kind: "despesa" };
+  }
+  if (/PAGAMENTO DE FATURA/.test(d)) return { kind: "transferencia", peerAccountId: first("cartao") };
+  if (/APLICACAO RDB|RESGATE RDB|DINHEIRO GUARDADO|DINHEIRO RESGATADO|CAIXINHA/.test(d)) return { kind: "transferencia" };
+  if (amount > 0 && /^RENDIMENTO/.test(d)) return { kind: "rendimento" };
+  return { kind: amount > 0 ? "receita" : "despesa" };
+}
+
+export interface Draft {
+  tx: Tx;
+  suggested: boolean; // uma regra preencheu nome/categoria
+  duplicate: boolean; // já existe (mesmo id, ou lançado à mão com mesmo valor e data próxima)
+  matchId?: string; // o lançamento manual que parece ser este
+  confirmsForecast?: boolean; // é uma parcela que estava prevista
+}
+
+export interface ImportContext { accounts: Account[]; rules: Rule[]; now: number }
+
+export const importId = (accountId: string, externalId: string) => `imp_${accountId}_${hash(externalId)}`;
+
+/** Monta a lista de revisão: ids estáveis, repetidos marcados, parcelas futuras projetadas. */
+export function toDrafts(rows: ParsedRow[], acc: Account, existing: Tx[], ctx: ImportContext): { drafts: Draft[]; projections: Tx[] } {
+  const byId = new Map(existing.map((t) => [t.id, t]));
+  const cd = acc.closingDay ?? 7, dd = acc.dueDay ?? 14;
+
+  // fatura "do arquivo": a mais comum entre as compras que não são parcela
+  let fileInvoice: string | null = null;
+  if (acc.type === "cartao") {
+    const count = new Map<string, number>();
+    for (const r of rows) if (!parseInstallment(r.description)) {
+      const m = invoiceOf(r.date, cd, dd).month;
+      count.set(m, (count.get(m) ?? 0) + 1);
+    }
+    fileInvoice = [...count].sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))[0]?.[0] ?? null;
+  }
+
+  // lançamentos feitos à mão nesta conta que podem ser a mesma coisa
+  const ownPrefix = `imp_${acc.id}_`;
+  const candidates = existing.filter((t) => t.accountId === acc.id && t.status === "ok" && !t.id.startsWith(ownPrefix) && !t.id.startsWith("inst_"));
+  const used = new Set<string>();
+
+  const drafts: Draft[] = rows.map((r) => {
+    const inst = parseInstallment(r.description);
+    const { kind, peerAccountId } = guessKind(r.description, r.amount, acc, ctx.accounts);
+    const rule = kind === "transferencia" ? null : matchRule(ctx.rules, r.description, r.amount);
+    const group = inst ? installmentGroup(inst.base, inst.total, r.amount) : null;
+    const id = inst ? installmentId(group!, inst.n) : importId(acc.id, r.externalId);
+    const tx: Tx = {
+      id, date: r.date, amount: r.amount, accountId: acc.id, kind,
+      categoryId: rule?.categoryId ?? null, description: r.description,
+      name: rule?.name || cleanName(inst?.base ?? r.description),
+      status: "ok", source: "importacao", createdAt: ctx.now,
+      ...(inst ? { installment: { group: group!, n: inst.n, total: inst.total } } : {}),
+      ...(kind === "transferencia" ? { transferId: id, ...(peerAccountId ? { peerAccountId } : {}) } : {}),
+    };
+    if (inst && fileInvoice && invoiceOf(r.date, cd, dd).month < fileInvoice) tx.invoiceMonth = fileInvoice;
+
+    const prev = byId.get(id);
+    if (prev?.status === "previsto") {
+      tx.categoryId ??= prev.categoryId;
+      if (!rule) tx.name = prev.name;
+      return { tx, suggested: !!rule || !!prev.categoryId, duplicate: false, confirmsForecast: true };
+    }
+    if (prev) return { tx, suggested: !!rule, duplicate: true };
+
+    let best: Tx | null = null;
+    for (const c of candidates) {
+      if (used.has(c.id) || c.amount !== r.amount) continue;
+      const gap = Math.abs(daysBetween(c.date, r.date));
+      if (gap <= 3 && (!best || gap < Math.abs(daysBetween(best.date, r.date)))) best = c;
+    }
+    if (best) {
+      used.add(best.id);
+      return { tx, suggested: !!rule, duplicate: true, matchId: best.id };
+    }
+    return { tx, suggested: !!rule, duplicate: false };
+  });
+
+  const taken = new Set([...byId.keys(), ...drafts.map((d) => d.tx.id)]);
+  const projections: Tx[] = [];
+  for (const d of drafts) {
+    const i = d.tx.installment;
+    if (!i || d.duplicate || i.n >= i.total) continue;
+    for (const p of projectInstallments(d.tx, i.total, i.n + 1)) {
+      if (taken.has(p.id)) continue;
+      taken.add(p.id);
+      projections.push(p);
+    }
+  }
+  return { drafts, projections };
+}
+
+/** O que gravar: os itens escolhidos, a outra ponta das transferências e as parcelas futuras com a categoria escolhida. */
+export function finalizeImport(chosen: Tx[], projections: Tx[]): Tx[] {
+  const out: Tx[] = [];
+  const byGroup = new Map<string, Tx>();
+  for (const t of chosen) {
+    out.push(t);
+    if (t.installment) byGroup.set(t.installment.group, t);
+    if (t.kind === "transferencia" && t.peerAccountId) {
+      out.push({
+        ...t, id: `${t.id}_par`, accountId: t.peerAccountId, peerAccountId: t.accountId, amount: -t.amount,
+        transferId: t.transferId ?? t.id, invoiceMonth: undefined, installment: undefined,
+      });
+    }
+  }
+  for (const p of projections) {
+    const src = p.installment && byGroup.get(p.installment.group);
+    if (!src) continue; // a parcela de origem não foi importada
+    out.push({ ...p, categoryId: src.categoryId, name: src.name });
+  }
+  return out.map((t) => JSON.parse(JSON.stringify(t))); // tira os undefined (o Firestore não aceita)
+}

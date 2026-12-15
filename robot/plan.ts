@@ -1,0 +1,154 @@
+// O que o robô decide fazer, sem nenhum acesso à rede (por isso dá para testar).
+import type { Account, Bill, BillInstance, Category, Market, Settings, Tx } from "../src/domain/types.ts";
+import { balanceOf, monthSummary } from "../src/domain/balances.ts";
+import { amountOf, instancesFor, payBillTx, shouldAutoDebit } from "../src/domain/bills.ts";
+import { addDays, dayLabel, daysBetween, monthName, monthOf } from "../src/domain/dates.ts";
+import { limitStatus } from "../src/domain/limits.ts";
+import { brl } from "../src/domain/money.ts";
+import { businessDaysBetween, dailyYield, yieldId } from "../src/domain/yields.ts";
+
+export interface Data {
+  accounts: Account[];
+  txs: Tx[];
+  bills: Bill[];
+  billInstances: BillInstance[];
+  categories: Category[];
+  settings: Settings | null;
+  market: Market | null;
+}
+export type Write = { col: "txs" | "billInstances"; data: { id: string } & Record<string, unknown> };
+export interface Note { key: string; kind: "bills" | "limits" | "btc"; title: string; body: string; url: string; tag: string; move?: number }
+
+const MAX_BACKFILL_DAYS = 10; // se o GitHub pular uns dias, o robô repõe os rendimentos que faltaram
+
+export function planDaily(d: Data, today: string, now: number): { writes: Write[]; notes: Note[] } {
+  const writes: Write[] = [];
+  const notes: Note[] = [];
+  const accById = new Map(d.accounts.map((a) => [a.id, a]));
+  const billById = new Map(d.bills.map((b) => [b.id, b]));
+  let txs = d.txs;
+  const addTx = (t: Tx) => { writes.push({ col: "txs", data: t as Tx & Record<string, unknown> }); txs = [...txs.filter((x) => x.id !== t.id), t]; };
+
+  // 1) rendimento do CDI nas caixinhas, um lançamento por dia útil
+  const cdi = d.market?.cdi;
+  if (cdi?.dailyPct) {
+    for (const a of d.accounts) {
+      if (a.type !== "caixinha" || !a.cdiPct || a.archived) continue;
+      const prefix = `yield_${a.id}_`;
+      const last = txs.filter((t) => t.id.startsWith(prefix)).reduce((m, t) => (t.date > m ? t.date : m), a.initialDate);
+      const from = last > addDays(today, -MAX_BACKFILL_DAYS) ? last : addDays(today, -MAX_BACKFILL_DAYS);
+      for (const day of businessDaysBetween(from, today)) {
+        const amount = dailyYield(balanceOf(a, txs, day), cdi.dailyPct, a.cdiPct);
+        if (amount <= 0) continue;
+        addTx({
+          id: yieldId(a.id, day), date: day, amount, accountId: a.id, kind: "rendimento", categoryId: null,
+          description: `Rendimento ${a.cdiPct}% do CDI`, name: "Rendimento", status: "ok", source: "robo", createdAt: now,
+        });
+      }
+    }
+  }
+
+  // 2) Bitcoin e ações: o saldo acompanha o preço do dia (a diferença fica registrada como ganho ou perda)
+  for (const a of d.accounts) {
+    if ((a.type !== "cripto" && a.type !== "acao") || !a.qty || a.archived) continue;
+    const price = a.type === "cripto" ? d.market?.btc?.brl : d.market?.quotes?.[a.ticker ?? ""]?.price;
+    if (!price) continue;
+    const id = `val_${a.id}_${today}`;
+    const diff = Math.round(a.qty * price * 100) - balanceOf(a, txs.filter((t) => t.id !== id), today);
+    if (Math.abs(diff) < 1) continue;
+    addTx({
+      id, date: today, amount: diff, accountId: a.id, kind: "rendimento", categoryId: null,
+      description: "Variação do preço", name: a.type === "cripto" ? "Variação do Bitcoin" : `Variação ${a.ticker}`,
+      status: "ok", source: "robo", createdAt: now,
+    });
+  }
+
+  // 3) contas do mês: débito automático e lembretes
+  const tomorrow = addDays(today, 1);
+  const months = [...new Set([monthOf(today), monthOf(tomorrow)])];
+  const insts = months.flatMap((m) => instancesFor(m, d.bills, d.billInstances));
+  for (const inst of insts) {
+    if (inst.paid) continue;
+    const bill = inst.billId ? billById.get(inst.billId) : undefined;
+    if (inst.billId && (!bill || !bill.active)) continue;
+    const name = inst.name ?? bill?.name ?? "Conta";
+    const amount = amountOf(inst, bill);
+    const acc = accById.get(inst.accountId ?? bill?.accountId ?? "");
+    const bal = acc ? balanceOf(acc, txs, today) : 0;
+    const due = inst.dueDate ?? "";
+
+    if (bill?.autoDebit && acc && due && due <= today) {
+      if (shouldAutoDebit(inst, bill, bal, today)) {
+        const tx: Tx = { ...payBillTx(inst, bill, today, now), source: "robo" };
+        addTx(tx);
+        writes.push({ col: "billInstances", data: { ...inst, paid: true, txId: tx.id, autoDebitFailed: false } });
+        notes.push({ key: `auto_${inst.id}`, kind: "bills", title: `${name} paga`, body: `${brl(amount ?? 0)} saiu da ${acc.name} no débito automático.`, url: "./#/contas", tag: `conta_${inst.id}` });
+      } else if (amount != null && !inst.autoDebitFailed) {
+        writes.push({ col: "billInstances", data: { ...inst, autoDebitFailed: true } });
+        notes.push({ key: `autofail_${inst.id}`, kind: "bills", title: `Sem saldo para ${name}`, body: `Vence hoje: ${brl(amount)}. A ${acc.name} tem ${brl(bal)}. Pague e marque no app.`, url: "./#/contas", tag: `conta_${inst.id}` });
+      }
+      continue;
+    }
+
+    if (due === tomorrow) {
+      if (bill?.autoDebit) {
+        if (amount != null && acc && bal < amount) {
+          notes.push({ key: `saldo_${inst.id}`, kind: "bills", title: `Saldo baixo para ${name}`, body: `Amanhã o débito automático tira ${brl(amount)} e a ${acc.name} tem ${brl(bal)}.`, url: "./#/contas", tag: `conta_${inst.id}` });
+        }
+      } else if (acc?.type !== "cartao") { // no cartão a cobrança é automática: não precisa lembrar
+        notes.push({ key: `amanha_${inst.id}`, kind: "bills", title: `${name} vence amanhã`, body: amount != null ? `${brl(amount)}${acc ? ` · ${acc.name}` : ""}` : "Ainda sem valor: abra o app para preencher.", url: "./#/contas", tag: `conta_${inst.id}` });
+      }
+    } else if (amount == null && due && daysBetween(today, due) === 3) {
+      notes.push({ key: `valor_${inst.id}`, kind: "bills", title: `${name}: falta o valor`, body: `Vence dia ${dayLabel(due)}. Quando a conta chegar, preencha no app.`, url: "./#/contas", tag: `conta_${inst.id}` });
+    }
+  }
+
+  // 4) limites por categoria (80% e 100%)
+  const month = monthOf(today);
+  const spent = new Map(monthSummary(month, d.accounts, txs).byCategory.map((x) => [x.categoryId, x.amount]));
+  for (const c of d.categories) {
+    if (!c.limit) continue;
+    const s = spent.get(c.id) ?? 0;
+    const st = limitStatus(s, c.limit);
+    if (st === "ok") continue;
+    const pct = st === "estourou" ? 100 : 80;
+    notes.push({
+      key: `lim_${c.id}_${month}_${pct}`, kind: "limits", tag: `lim_${c.id}`, url: "./#/planejamento",
+      title: st === "estourou" ? `${c.name}: passou do limite` : `${c.name}: 80% do limite`,
+      body: `${brl(s)} de ${brl(c.limit)} em ${monthName(month)}.`,
+    });
+  }
+
+  return { writes, notes };
+}
+
+export function planMarketNotes(market: Market, today: string): Note[] {
+  const ch = market.btc?.ch24;
+  if (ch == null) return [];
+  const pct = Math.abs(ch).toFixed(1).replace(".", ",");
+  return [{
+    key: `btc_${today}`, kind: "btc", tag: "btc", url: "./#/mercado", move: Math.abs(ch),
+    title: `Bitcoin ${ch > 0 ? "subiu" : "caiu"} ${pct}% em 24h`,
+    body: `Agora US$ ${Math.round(market.btc!.usd).toLocaleString("pt-BR")}. Só informação, não é recomendação.`,
+  }];
+}
+
+/** Filtra pelo que ele quer receber e pelo que já foi avisado. */
+export function pickNotes(notes: Note[], settings: Settings | null): Note[] {
+  const n = settings?.notify ?? { bills: true, limits: true, btcMovePct: 8 };
+  const done = settings?.notified ?? {};
+  return notes.filter((x) => {
+    if (done[x.key]) return false;
+    if (x.kind === "bills") return n.bills;
+    if (x.kind === "limits") return n.limits;
+    return n.btcMovePct != null && (x.move ?? 0) >= n.btcMovePct;
+  });
+}
+
+/** Marca como avisado e esquece marcas com mais de 60 dias. */
+export function markNotified(prev: Record<string, number> | undefined, keys: string[], now: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [k, t] of Object.entries(prev ?? {})) if (now - t < 60 * 86400000) out[k] = t;
+  for (const k of keys) out[k] = now;
+  return out;
+}

@@ -1,0 +1,39 @@
+// Dinheiro em centavos inteiros. Só vira texto na hora de mostrar.
+
+const fmt = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+const fmtUsd = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
+
+/** 123456 -> "R$ 1.234,56" (com espaço normal, não o especial do Intl) */
+export const brl = (cents: number) => fmt.format(cents / 100).replace(/ /g, " ");
+
+/** Sem o "R$", para campos e listas compactas: 123456 -> "1.234,56" */
+export const brlPlain = (cents: number) => brl(cents).replace(/^-?R\$\s?/, (m) => (m.startsWith("-") ? "-" : ""));
+
+/** Dólar sem centavos para cotações grandes: 98420 -> "US$ 98.420" */
+export const usd = (dollars: number) => `US$ ${fmtUsd.format(dollars)}`;
+
+/** "6,25" | "1.234,5" | "R$ 70.21" | "70" -> centavos. Texto inválido -> null. */
+export function parseBRL(text: string): number | null {
+  let t = text.replace(/[R$\s]/g, "").trim();
+  if (!t) return null;
+  const neg = t.startsWith("-");
+  t = t.replace(/^[-+]/, "");
+  if (t.includes(",") && t.includes(".")) t = t.replace(/\./g, "").replace(",", ".");
+  else if (t.includes(",")) t = t.replace(",", ".");
+  else if ((t.match(/\./g)?.length ?? 0) > 1) t = t.replace(/\./g, "");
+  if (!/^\d+(\.\d{0,2})?$/.test(t) && !/^\d+\.\d+$/.test(t)) return null;
+  const n = Math.round(Number(t) * 100);
+  return Number.isFinite(n) ? (neg ? -n : n) : null;
+}
+
+/** Divide um total em N partes inteiras; os centavos que sobram vão para a primeira. */
+export function splitCents(total: number, parts: number): number[] {
+  const sign = Math.sign(total) || 1;
+  const abs = Math.abs(total);
+  const base = Math.floor(abs / parts);
+  const out = Array.from({ length: parts }, () => base);
+  out[0] += abs - base * parts;
+  return out.map((v) => v * sign);
+}
+
+export const sum = (xs: number[]) => xs.reduce((s, x) => s + x, 0);

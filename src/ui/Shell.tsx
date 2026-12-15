@@ -1,0 +1,162 @@
+// Moldura do app: menu lateral (PC), barra de baixo (celular), rotas e a folha de lançar.
+import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useStore } from "../data/store.tsx";
+import { billStatus, instancesFor } from "../domain/bills.ts";
+import { monthOf } from "../domain/dates.ts";
+import type { Tx } from "../domain/types.ts";
+import { Icon } from "./icons.tsx";
+import { SyncBadge } from "./kit.tsx";
+import TxSheet, { type TxPreset } from "./TxSheet.tsx";
+import Inicio from "../pages/Inicio.tsx";
+
+const Lancamentos = lazy(() => import("../pages/Lancamentos.tsx"));
+const Cartao = lazy(() => import("../pages/Cartao.tsx"));
+const Contas = lazy(() => import("../pages/Contas.tsx"));
+const Investimentos = lazy(() => import("../pages/Investimentos.tsx"));
+const Mercado = lazy(() => import("../pages/Mercado.tsx"));
+const Planejamento = lazy(() => import("../pages/Planejamento.tsx"));
+const Aprender = lazy(() => import("../pages/Aprender.tsx"));
+const Ajustes = lazy(() => import("../pages/Ajustes.tsx"));
+const Importar = lazy(() => import("../pages/Importar.tsx"));
+const Mais = lazy(() => import("../pages/Mais.tsx"));
+
+export type Route = "inicio" | "lancamentos" | "cartao" | "contas" | "investimentos" | "mercado" | "planejamento" | "aprender" | "ajustes" | "importar" | "mais";
+
+export const NAV: [Route, string, string][] = [
+  ["inicio", "House", "Início"],
+  ["lancamentos", "ListBullets", "Lançamentos"],
+  ["cartao", "CreditCard", "Cartão"],
+  ["contas", "Receipt", "Contas a pagar"],
+  ["investimentos", "PiggyBank", "Investimentos"],
+  ["mercado", "CurrencyBtc", "Mercado"],
+  ["planejamento", "ChartBar", "Planejamento"],
+  ["importar", "UploadSimple", "Importar extrato"],
+  ["aprender", "BookOpen", "Aprender"],
+  ["ajustes", "Gear", "Ajustes"],
+];
+
+const parse = (): { route: Route; arg: string | null } => {
+  const [r, arg] = location.hash.replace(/^#\/?/, "").split("/");
+  const route = (NAV.some(([k]) => k === r) || r === "mais" ? r : "inicio") as Route;
+  return { route, arg: arg ? decodeURIComponent(arg) : null };
+};
+export const go = (route: Route, arg?: string) => { location.hash = `/${route}${arg ? "/" + encodeURIComponent(arg) : ""}`; };
+
+interface Ui { openTx: (p?: TxPreset) => void; editTx: (t: Tx) => void; arg: string | null }
+const UiCtx = createContext<Ui>({ openTx: () => {}, editTx: () => {}, arg: null });
+export const useUi = () => useContext(UiCtx);
+
+export default function Shell() {
+  const s = useStore();
+  const [{ route, arg }, setLoc] = useState(parse);
+  const [sheet, setSheet] = useState<{ preset?: TxPreset; tx?: Tx } | null>(null);
+
+  useEffect(() => {
+    // "#/lancar" (atalho do ícone no Android) abre direto a tela de lançar
+    const quick = () => {
+      if (!location.hash.startsWith("#/lancar")) return false;
+      history.replaceState(null, "", "#/inicio");
+      setLoc(parse());
+      setSheet({});
+      return true;
+    };
+    quick();
+    const on = () => { if (quick()) return; setLoc(parse()); setSheet(null); scrollTo(0, 0); };
+    addEventListener("hashchange", on);
+    return () => removeEventListener("hashchange", on);
+  }, []);
+
+  // tema: segue o sistema ou o que ele escolheu
+  useEffect(() => {
+    const pref = s.settings.theme ?? "auto";
+    localStorage.setItem("grana2:theme", pref);
+    const mq = matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => {
+      const t = pref === "auto" ? (mq.matches ? "dark" : "light") : pref;
+      document.documentElement.dataset.theme = t;
+      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t === "dark" ? "#16140f" : "#fff4e2");
+    };
+    apply();
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, [s.settings.theme]);
+
+  const billsDue = useMemo(() => {
+    const m = monthOf(s.today);
+    return instancesFor(m, s.bills, s.billInstances).filter((i) => {
+      const st = billStatus(i, s.billById.get(i.billId ?? ""), s.today);
+      return st === "atrasada" || st === "hoje";
+    }).length;
+  }, [s.bills, s.billInstances, s.billById, s.today]);
+
+  const ui = useMemo<Ui>(() => ({ openTx: (preset) => setSheet({ preset }), editTx: (tx) => setSheet({ tx }), arg }), [arg]);
+  const badge = (r: Route) => (r === "contas" && billsDue ? billsDue : r === "importar" && s.inbox.filter((i) => i.type === "extrato").length) || null;
+  const title = NAV.find(([k]) => k === route)?.[2] ?? "Mais";
+
+  let page: ReactNode;
+  switch (route) {
+    case "lancamentos": page = <Lancamentos />; break;
+    case "cartao": page = <Cartao />; break;
+    case "contas": page = <Contas />; break;
+    case "investimentos": page = <Investimentos />; break;
+    case "mercado": page = <Mercado />; break;
+    case "planejamento": page = <Planejamento />; break;
+    case "aprender": page = <Aprender />; break;
+    case "ajustes": page = <Ajustes />; break;
+    case "importar": page = <Importar />; break;
+    case "mais": page = <Mais />; break;
+    default: page = <Inicio />;
+  }
+
+  const themeNext = () => {
+    const cur = document.documentElement.dataset.theme;
+    s.setSettings({ theme: cur === "dark" ? "light" : "dark" });
+  };
+
+  return (
+    <UiCtx.Provider value={ui}>
+      <div className="app">
+        <aside className="side">
+          <div className="logo"><span className="logo-mark"><Icon name="Coins" size={19} /></span> Grana</div>
+          <button className="btn primary new" onClick={() => setSheet({})}><Icon name="Plus" size={18} /> Lançar</button>
+          {NAV.map(([k, icon, label]) => (
+            <a key={k} href={`#/${k}`} className={route === k ? "on" : ""} aria-current={route === k ? "page" : undefined}>
+              <Icon name={icon} size={19} /> <span className="grow">{label}</span>
+              {badge(k) ? <span className="pill">{badge(k)}</span> : null}
+            </a>
+          ))}
+          <div className="side-foot">
+            <SyncBadge sync={s.sync} mode={s.mode} />
+            <button className="btn sm ghost" onClick={themeNext}><Icon name={document.documentElement.dataset.theme === "dark" ? "Sun" : "Moon"} size={16} /> Tema</button>
+          </div>
+        </aside>
+
+        <main className="main">
+          <div className="topbar mobile-only">
+            {route === "inicio" ? <div className="logo"><span className="logo-mark"><Icon name="Coins" size={19} /></span> Grana</div> : <h1>{title}</h1>}
+            <div className="row" style={{ gap: 8 }}>
+              <SyncBadge sync={s.sync} mode={s.mode} />
+              <button className="icon-btn sm" onClick={themeNext} aria-label="Trocar tema"><Icon name={document.documentElement.dataset.theme === "dark" ? "Sun" : "Moon"} size={17} /></button>
+            </div>
+          </div>
+          {s.mode === "local" && route === "inicio" && (
+            <div className="banner c-lilas" style={{ marginBottom: 14 }}><Icon name="Info" /> Modo demonstração: os dados ficam só neste navegador até o Firebase ser configurado.</div>
+          )}
+          {s.sync.error && <div className="banner c-salmao" style={{ marginBottom: 14 }}><Icon name="Warning" /> {s.sync.error}</div>}
+          {!s.ready ? <p className="muted">Carregando…</p> : <Suspense fallback={<p className="muted">Abrindo…</p>}>{page}</Suspense>}
+        </main>
+
+        <nav className="bottom-nav" aria-label="Navegação">
+          <a href="#/inicio" className={route === "inicio" ? "on" : ""}><Icon name="House" size={22} />Início</a>
+          <a href="#/lancamentos" className={route === "lancamentos" ? "on" : ""}><Icon name="ListBullets" size={22} />Lançamentos</a>
+          <button className="plus" onClick={() => setSheet({})} aria-label="Lançar"><Icon name="Plus" size={30} /></button>
+          <a href="#/cartao" className={route === "cartao" ? "on" : ""}><Icon name="CreditCard" size={22} />Cartão</a>
+          <a href="#/mais" className={!["inicio", "lancamentos", "cartao"].includes(route) ? "on" : ""}>
+            <span className="nav-ico"><Icon name="SquaresFour" size={22} />{billsDue > 0 && <i className="dot" />}</span>Mais
+          </a>
+        </nav>
+      </div>
+      {sheet && <TxSheet tx={sheet.tx} preset={sheet.preset} onClose={() => setSheet(null)} />}
+    </UiCtx.Provider>
+  );
+}

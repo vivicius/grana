@@ -1,0 +1,119 @@
+import { assert, assertEquals } from "jsr:@std/assert@1";
+import { cleanName, parseStatement, suggestPattern, toDrafts } from "../src/domain/importer.ts";
+import { matchRule } from "../src/domain/rules.ts";
+import type { Account, Rule, Tx } from "../src/domain/types.ts";
+
+const conta: Account = { id: "conta", name: "Nubank", type: "conta", icon: "bank", color: "roxo", initial: 0, initialDate: "2026-01-01", order: 0 };
+const card: Account = { id: "card", name: "Cartão", type: "cartao", icon: "card", color: "roxo", initial: 0, initialDate: "2026-01-01", order: 1, closingDay: 7, dueDay: 14 };
+const ctx = { accounts: [conta, card], rules: [] as Rule[], now: 1 };
+
+Deno.test("extrato da conta Nubank (CSV) em centavos", () => {
+  const csv = `Data,Valor,Identificador,Descrição
+01/11/2026,-6.25,aaa-1,Compra no débito - VIACAO CENTRAL
+03/11/2026,-189.40,aaa-2,"Pagamento de boleto efetuado - LUZ DISTRIBUIDORA S.A."
+05/11/2026,2500.00,aaa-3,Transferência recebida pelo Pix - EMPRESA X LTDA
+`;
+  const r = parseStatement("NU_2026_11.csv", csv);
+  assertEquals(r.kind, "conta");
+  assertEquals(r.rows.map((x) => x.amount), [-625, -18940, 250000]);
+  assertEquals(r.rows[0], { date: "2026-11-01", amount: -625, description: "Compra no débito - VIACAO CENTRAL", externalId: "aaa-1" });
+});
+
+Deno.test("fatura do cartão (date,title,amount): compra vira negativa, ônibus repetido não some", () => {
+  const csv = `date,title,amount
+2026-11-02,Ifood *Ifood,35.90
+2026-11-02,Viacao,6.25
+2026-11-02,Viacao,6.25
+2026-11-10,Pagamento recebido,-500.00
+`;
+  const r = parseStatement("Nubank_2026-11.csv", csv);
+  assertEquals(r.kind, "cartao");
+  assertEquals(r.rows.map((t) => t.amount), [-3590, -625, -625, 50000]);
+  assertEquals(new Set(r.rows.map((t) => t.externalId)).size, 4);
+});
+
+Deno.test("OFX", () => {
+  const ofx = `<OFX><BANKMSGSRSV1><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261101000000[-3:BRT]<TRNAMT>-6.25<FITID>x1<MEMO>Compra no débito - VIACAO</STMTTRN></BANKMSGSRSV1></OFX>`;
+  const r = parseStatement("a.ofx", ofx);
+  assertEquals(r.kind, "conta");
+  assertEquals(r.rows[0], { date: "2026-11-01", amount: -625, description: "Compra no débito - VIACAO", externalId: "x1" });
+});
+
+Deno.test("regras: trecho+valor ganha de só trecho, que ganha de só valor", () => {
+  const rules: Rule[] = [
+    { id: "1", pattern: "", amount: 625, name: "Busão", categoryId: "bus" },
+    { id: "2", pattern: "ifood", amount: null, name: "iFood", categoryId: "food" },
+    { id: "3", pattern: "LUZ", amount: null, name: "Luz", categoryId: "luz" },
+  ];
+  assertEquals(matchRule(rules, "Ifood *Ifood", -625)?.id, "2");
+  assertEquals(matchRule(rules, "Viacao", -625)?.id, "1");
+  assertEquals(matchRule(rules, "Pagamento de boleto - Luz Distribuidora", -18940)?.id, "3");
+  assertEquals(matchRule(rules, "Padaria", -1200), null);
+});
+
+Deno.test("nome limpo e trecho sugerido para 'lembrar'", () => {
+  assertEquals(cleanName("Compra no débito - VIACAO CENTRAL"), "Viacao Central");
+  assertEquals(cleanName("Transferência enviada pelo Pix - FULANO DE TAL - •••.123.456-•• - NU PAGAMENTOS"), "Fulano De Tal");
+  assertEquals(suggestPattern("Pagamento de boleto efetuado - LUZ DISTRIBUIDORA S.A."), "LUZ DISTRIBUIDORA S A");
+});
+
+const cardFile = (rows: string) => parseStatement("fatura.csv", `date,title,amount\n${rows}`).rows;
+
+Deno.test("importar o mesmo arquivo duas vezes: tudo marcado como repetido", () => {
+  const rows = cardFile("2026-11-02,Ifood *Ifood,35.90\n2026-11-02,Viacao,6.25\n");
+  const first = toDrafts(rows, card, [], ctx);
+  const saved: Tx[] = first.drafts.map((d) => d.tx);
+  const again = toDrafts(rows, card, saved, ctx);
+  assert(again.drafts.every((d) => d.duplicate));
+  assertEquals(again.drafts.map((d) => d.tx.id), first.drafts.map((d) => d.tx.id));
+});
+
+Deno.test("parcela 1/3 lança as futuras como previsto; a 2/3 importada depois confirma a prevista", () => {
+  const r1 = toDrafts(cardFile("2026-12-10,Loja - Parcela 1/3,50.00\n"), card, [], ctx);
+  assertEquals(r1.drafts[0].tx.installment?.n, 1);
+  assertEquals(r1.projections.map((t) => t.installment!.n), [2, 3]);
+  assertEquals(r1.projections.map((t) => t.status), ["previsto", "previsto"]);
+  const saved = [r1.drafts[0].tx, ...r1.projections];
+  const r2 = toDrafts(cardFile("2027-01-10,Loja - Parcela 2/3,50.00\n2027-01-12,Viacao,6.25\n"), card, saved, ctx);
+  const p2 = r2.drafts.find((d) => d.tx.installment?.n === 2)!;
+  assertEquals(p2.tx.id, r1.projections[0].id);
+  assertEquals(p2.duplicate, false);
+  assertEquals(p2.confirmsForecast, true);
+  assertEquals(p2.tx.status, "ok");
+  assertEquals(r2.projections.length, 0); // a 3/3 já existe
+});
+
+Deno.test("parcela com a data da compra original fica presa na fatura do arquivo", () => {
+  const rows = cardFile("2026-12-20,Ifood,30.00\n2026-12-22,Viacao,6.25\n2026-10-10,Loja - Parcela 3/5,50.00\n");
+  const r = toDrafts(rows, card, [], ctx);
+  const p = r.drafts.find((d) => d.tx.installment)!;
+  assertEquals(p.tx.invoiceMonth, "2027-01");
+  assertEquals(r.projections.map((t) => t.invoiceMonth), ["2027-02", "2027-03"]);
+});
+
+Deno.test("busão lançado à mão não duplica quando a fatura chega", () => {
+  const manual: Tx = {
+    id: "m1", date: "2026-11-02", amount: -625, accountId: "card", kind: "despesa", categoryId: "bus", description: "Busão",
+    name: "Busão", status: "ok", source: "atalho", createdAt: 0,
+  };
+  const r = toDrafts(cardFile("2026-11-03,Viacao,6.25\n2026-11-03,Viacao,6.25\n"), card, [manual], ctx);
+  assertEquals(r.drafts.map((d) => d.duplicate), [true, false]);
+  assertEquals(r.drafts[0].matchId, "m1");
+});
+
+Deno.test("pagamento da fatura vira transferência entre a conta e o cartão", () => {
+  const r = toDrafts(cardFile("2026-11-10,Pagamento recebido,-500.00\n"), card, [], ctx);
+  assertEquals(r.drafts[0].tx.kind, "transferencia");
+  assertEquals(r.drafts[0].tx.peerAccountId, "conta");
+  const c = toDrafts(parseStatement("x.csv", "Data,Valor,Identificador,Descrição\n14/11/2026,-500.00,z1,Pagamento de fatura\n").rows, conta, [], ctx);
+  assertEquals(c.drafts[0].tx.kind, "transferencia");
+  assertEquals(c.drafts[0].tx.peerAccountId, "card");
+});
+
+Deno.test("regra sugere nome e categoria", () => {
+  const rules: Rule[] = [{ id: "r", pattern: "IFOOD", amount: null, name: "iFood", categoryId: "food" }];
+  const r = toDrafts(cardFile("2026-11-02,Ifood *Ifood,35.90\n"), card, [], { ...ctx, rules });
+  assertEquals(r.drafts[0].tx.name, "iFood");
+  assertEquals(r.drafts[0].tx.categoryId, "food");
+  assertEquals(r.drafts[0].suggested, true);
+});

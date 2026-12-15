@@ -1,0 +1,15 @@
+node_modules
+dist
+.env
+.env.local
+supabase/.temp
+vite.config.ts.timestamp-*
+
+# pessoal: nunca no repositório público
+docs/superpowers/
+design/
+.claude/settings.local.json
+*.private.*
+grana-inicio.json
+grana-backup-*.json
+.claude/

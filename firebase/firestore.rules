@@ -1,0 +1,44 @@
+rules_version = '2';
+
+// Regras do banco do Grana. Cole no Console do Firebase > Firestore > Regras.
+// Troque os dois UIDs abaixo (Ajustes > Seus dados mostra o seu; o do carteiro aparece em Authentication).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function dono() { return "COLE_AQUI_O_SEU_UID"; }
+    function carteiro() { return "COLE_AQUI_O_UID_DO_CARTEIRO"; }
+
+    function souDono(uid) { return request.auth != null && request.auth.uid == uid && uid == dono(); }
+    // toda gravação tem que carimbar a hora do servidor em "u" (é o que a sincronização usa)
+    function carimbado() { return request.resource.data.u == request.time; }
+
+    match /users/{uid}/{col}/{id} {
+      allow read: if souDono(uid)
+        && col in ['accounts', 'txs', 'categories', 'bills', 'billInstances', 'rules', 'shortcuts', 'inbox'];
+      allow create, update: if souDono(uid)
+        && col in ['accounts', 'txs', 'categories', 'bills', 'billInstances', 'rules', 'shortcuts', 'inbox']
+        && request.resource.data.id == id
+        && carimbado();
+      allow delete: if souDono(uid);
+    }
+
+    // O carteiro (tarefa do Claude que lê o Gmail) só pode CRIAR itens na caixa de entrada.
+    // Não lê nada, não altera, não apaga. Id repetido = já entregue (a criação é recusada).
+    match /users/{uid}/inbox/{id} {
+      allow create: if request.auth != null && request.auth.uid == carteiro() && uid == dono()
+        && request.resource.data.keys().hasOnly(['id', 'type', 'createdAt', 'payee', 'amount', 'dueDate', 'barcode', 'pix', 'fileName', 'content', 'emailSubject', 'emailDate', 'u'])
+        && request.resource.data.id == id
+        && request.resource.data.type in ['boleto', 'extrato']
+        && request.resource.data.createdAt is int
+        && carimbado()
+        && (!('content' in request.resource.data) || (request.resource.data.content is string && request.resource.data.content.size() < 500000))
+        && (!('amount' in request.resource.data) || request.resource.data.amount == null
+            || (request.resource.data.amount is int && request.resource.data.amount > 0 && request.resource.data.amount < 10000000));
+    }
+
+    // settings: só o dono. market: o robô grava (pela conta de serviço, que não passa por aqui); o dono só lê.
+    match /users/{uid}/meta/settings { allow read, write: if souDono(uid); }
+    match /users/{uid}/meta/market { allow read: if souDono(uid); }
+
+    // todo o resto: fechado
+  }
+}

@@ -1,0 +1,54 @@
+// Cliente mínimo da API REST do Firestore para o robô.
+import { decodeFields, encodeFields, type FsValue } from "./codec.ts";
+
+export class Firestore {
+  readonly root: string;
+  constructor(private project: string, private token: string) {
+    this.root = `projects/${project}/databases/(default)/documents`;
+  }
+  private async call(method: string, url: string, body?: unknown) {
+    const res = await fetch(`https://firestore.googleapis.com/v1/${url}`, {
+      method,
+      headers: { authorization: `Bearer ${this.token}`, "content-type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`Firestore ${method} ${url}: ${res.status} ${await res.text()}`);
+    return res.json();
+  }
+
+  async get<T>(path: string): Promise<T | null> {
+    const d = await this.call("GET", `${this.root}/${path}`);
+    return d ? (decodeFields(d.fields ?? {}) as T) : null;
+  }
+
+  /** Todos os documentos de uma coleção, sem os apagados (lápides). */
+  async list<T>(path: string): Promise<T[]> {
+    const out: T[] = [];
+    let page = "";
+    do {
+      const d = await this.call("GET", `${this.root}/${path}?pageSize=1000${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`);
+      for (const doc of (d?.documents ?? []) as { fields?: Record<string, FsValue> }[]) {
+        const o = decodeFields(doc.fields ?? {});
+        if (!o.del) out.push(o as T);
+      }
+      page = d?.nextPageToken ?? "";
+    } while (page);
+    return out;
+  }
+
+  /**
+   * Grava documentos inteiros (ou só alguns campos, com `fields`) em lotes de até 450.
+   * `stamp` carimba "u" com a hora do servidor, que é o que os aparelhos usam para sincronizar.
+   */
+  async commit(items: { path: string; data: Record<string, unknown>; fields?: string[]; stamp?: boolean }[]) {
+    for (let i = 0; i < items.length; i += 450) {
+      const writes = items.slice(i, i + 450).map((it) => ({
+        update: { name: `${this.root}/${it.path}`, fields: encodeFields(it.data) },
+        ...(it.fields ? { updateMask: { fieldPaths: it.fields } } : {}),
+        ...(it.stamp ? { updateTransforms: [{ fieldPath: "u", setToServerValue: "REQUEST_TIME" }] } : {}),
+      }));
+      await this.call("POST", `projects/${this.project}/databases/(default)/documents:commit`, { writes });
+    }
+  }
+}

@@ -1,0 +1,54 @@
+name: Robô
+
+on:
+  schedule:
+    - cron: "*/30 * * * *" # painel Mercado (e aviso se o Bitcoin mexer muito)
+    - cron: "40 2 * * *" # 23:40 em Brasília: rendimentos do CDI, débito automático, avisos de contas e limites
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "O que rodar"
+        type: choice
+        options: [market, daily]
+        default: market
+      seco:
+        description: "Só mostrar o que faria (não grava, não notifica)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: robo
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Rodar
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          OWNER_UID: ${{ secrets.OWNER_UID }}
+          BRAPI_TOKEN: ${{ secrets.BRAPI_TOKEN }}
+          EVENT_JOB: ${{ github.event.inputs.job }}
+          EVENT_DRY: ${{ github.event.inputs.seco }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          if [ -z "$FIREBASE_SA" ] || [ -z "$OWNER_UID" ]; then
+            echo "::notice::Robô ainda não configurado (faltam os segredos FIREBASE_SA e OWNER_UID). Nada a fazer."
+            exit 0
+          fi
+          JOB="$EVENT_JOB"
+          if [ -z "$JOB" ]; then
+            if [ "$SCHEDULE" = "40 2 * * *" ]; then JOB=daily; else JOB=market; fi
+          fi
+          FLAGS=""
+          if [ "$EVENT_DRY" = "true" ]; then FLAGS="--seco"; fi
+          deno run --allow-net --allow-env robot/main.ts "$JOB" $FLAGS
