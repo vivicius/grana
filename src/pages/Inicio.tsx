@@ -7,6 +7,7 @@ import { dayLabel, longDay, monthOf, monthShort, shiftMonth } from "../domain/da
 import { limitStatus } from "../domain/limits.ts";
 import { brl, usd } from "../domain/money.ts";
 import { Columns } from "../ui/charts.tsx";
+import { SpendingPie } from "../ui/SpendingPie.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { Bar, CatDot, Money, useToast } from "../ui/kit.tsx";
 import { type MoveRequest, MoveSheet } from "../ui/MoveSheet.tsx";
@@ -162,7 +163,7 @@ export default function Inicio() {
           ) : <p className="muted small">Buscando a cotação…</p>}
         </section>
 
-        <section className="card s8 o-chart" aria-label="Entradas e saídas">
+        <section className="card s6 o-chart" aria-label="Entradas e saídas">
           <div className="card-head"><h2>Entradas e saídas</h2><a className="card-link" href="#/planejamento">Planejamento <Icon name="CaretRight" size={14} /></a></div>
           <Columns
             rows={sums.map((m) => ({ label: m.month > month ? `${monthShort(m.month)}*` : monthShort(m.month), values: [m.income, m.expense], key: m.month }))}
@@ -173,28 +174,22 @@ export default function Inicio() {
           <p className="muted tiny" style={{ margin: "6px 0 0" }}>Gastos do cartão contam no mês em que a fatura vence. * = mês que vem (fatura já lançada).</p>
         </section>
 
-        <section className="card s4 o-mes" aria-label="Gastos do mês">
-          <div className="card-head"><h2>Este mês</h2><span className="muted small">{cur.expense ? brl(cur.expense) : ""}</span></div>
-          {cur.byCategory.length === 0 && <p className="muted small">Nada gasto ainda em {monthShort(month)}.</p>}
-          <div className="stack-sm">
-            {(limited.length ? limited.slice(0, 4).map(({ c, spent, state }) => (
-              <div key={c.id}>
-                <div className="between small"><span className="row" style={{ gap: 6 }}><CatDot cat={c} size={22} />{c.name}</span><span><b>{brl(spent)}</b> <span className="muted">/ {brl(c.limit!)}</span></span></div>
-                <div style={{ marginTop: 4 }}><Bar value={spent} max={c.limit!} state={state} color={c.color} /></div>
-              </div>
-            )) : cur.byCategory.slice(0, 5).map((x) => {
-              const c = s.catById.get(x.categoryId ?? "");
-              return (
-                <div key={x.categoryId ?? "none"}>
-                  <div className="between small"><span className="row" style={{ gap: 6 }}><CatDot cat={c} size={22} />{c?.name ?? "Sem categoria"}</span><b>{brl(x.amount)}</b></div>
-                  <div style={{ marginTop: 4 }}><Bar value={x.amount} max={cur.byCategory[0].amount} color={c?.color} /></div>
+        <section className="card s6 o-mes" aria-label="Gastos por categoria">
+          <div className="card-head"><h2>Para onde foi o dinheiro</h2></div>
+          <SpendingPie />
+          {limited.length > 0 && (
+            <div className="stack-sm" style={{ marginTop: 14 }}>
+              <h3 className="small" style={{ margin: 0 }}>Limites de {monthShort(month)}</h3>
+              {limited.slice(0, 4).map(({ c, spent, state }) => (
+                <div key={c.id}>
+                  <div className="between small"><span className="row" style={{ gap: 6 }}><CatDot cat={c} size={22} />{c.name}</span><span><b>{brl(spent)}</b> <span className="muted">/ {brl(c.limit!)}</span></span></div>
+                  <div style={{ marginTop: 4 }}><Bar value={spent} max={c.limit!} state={state} color={c.color} /></div>
                 </div>
-              );
-            }))}
-          </div>
+              ))}
+            </div>
+          )}
           <div className="row wrap" style={{ gap: 12, marginTop: 8 }}>
-            <a className="card-link" href="#/planejamento">Ver na pizza <Icon name="CaretRight" size={14} /></a>
-            {!limited.length && cur.byCategory.length > 0 && <a className="card-link" href="#/ajustes/categorias">Definir limites por categoria</a>}
+            <a className="card-link" href="#/planejamento">Limites e faturas <Icon name="CaretRight" size={14} /></a>
           </div>
         </section>
       </div>

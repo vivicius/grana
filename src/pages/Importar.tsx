@@ -8,7 +8,8 @@ import { brl } from "../domain/money.ts";
 import { normalize } from "../domain/text.ts";
 import type { Rule, Tx } from "../domain/types.ts";
 import { Icon } from "../ui/icons.tsx";
-import { AccountSelect, Amount, CategorySelect, Empty, useToast } from "../ui/kit.tsx";
+import { CategoryDropdown } from "../ui/categories.tsx";
+import { AccountSelect, Amount, Empty, useToast } from "../ui/kit.tsx";
 import { go } from "../ui/Shell.tsx";
 
 interface Loaded { fileName: string; kind: "conta" | "cartao" | "desconhecido"; rows: ParsedRow[]; inboxId?: string }
@@ -216,7 +217,7 @@ function Review({ loaded, onDone }: { loaded: Loaded; onDone: () => void }) {
                         </div>
                       ) : d.tx.kind === "rendimento" ? <span className="tag ok">rendimento</span> : (
                         <div className="row" style={{ gap: 6 }}>
-                          <div className="grow"><CategorySelect categories={s.categories} value={r.categoryId} onChange={(c) => setCat(d, c)} kind={d.tx.amount > 0 && !(acc?.type === "cartao") ? "receita" : "despesa"} empty="Escolher categoria" /></div>
+                          <div className="grow"><CategoryDropdown value={r.categoryId} onChange={(c) => setCat(d, c)} kind={d.tx.amount > 0 && !(acc?.type === "cartao") ? "receita" : "despesa"} empty="Escolher categoria" /></div>
                           {r.categoryId && (
                             <button className={`icon-btn sm ${r.remember ? "" : "plain"}`} title="Lembrar para os próximos" aria-pressed={r.remember} onClick={() => patch(d, { remember: !r.remember })} style={r.remember ? { background: "var(--amarelo)", color: "var(--block-ink)" } : {}}>
                               <Icon name="Sparkle" size={16} />

@@ -89,22 +89,23 @@ export function AccDot({ acc, size = 30 }: { acc?: Account | null; size?: number
 export function CategoryPicker({ categories, value, onChange, kind }: { categories: Category[]; value: string | null; onChange: (id: string | null) => void; kind?: Category["kind"] }) {
   const list = kind ? categories.filter((c) => c.kind === kind) : categories;
   return (
-    <div className="chips">
+    <>
       {list.map((c) => (
         <button key={c.id} type="button" className={`chip c-${c.color} ${value === c.id ? "on" : ""}`} onClick={() => onChange(value === c.id ? null : c.id)}>
           <Icon name={c.icon} size={16} /> {c.name}
         </button>
       ))}
-    </div>
+    </>
   );
 }
 
-export function CategorySelect({ categories, value, onChange, kind, empty = "Sem categoria" }: { categories: Category[]; value: string | null; onChange: (id: string | null) => void; kind?: Category["kind"]; empty?: string }) {
+export function CategorySelect({ categories, value, onChange, kind, empty = "Sem categoria", extra = [] }: { categories: Category[]; value: string | null; onChange: (id: string | null) => void; kind?: Category["kind"]; empty?: string; extra?: [string, string][] }) {
   const list = kind ? categories.filter((c) => c.kind === kind) : categories;
   return (
     <select className="select" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
       <option value="">{empty}</option>
       {list.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+      {extra.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
     </select>
   );
 }

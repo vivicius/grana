@@ -4,7 +4,8 @@ import type { Col } from "../data/repo.ts";
 import { newId, useStore } from "../data/store.tsx";
 import { brl } from "../domain/money.ts";
 import type { Account, AccountType, Category, Rule, Shortcut } from "../domain/types.ts";
-import { COLOR_CHOICES, Icon, ICON_CHOICES } from "../ui/icons.tsx";
+import { Icon } from "../ui/icons.tsx";
+import { CategoryDropdown, CategorySheet, Picker } from "../ui/categories.tsx";
 import { AccDot, AccountSelect, CatDot, CategorySelect, centsOf, centsToInput, MoneyInput, Seg, Sheet, useToast } from "../ui/kit.tsx";
 import { useUi } from "../ui/Shell.tsx";
 
@@ -51,19 +52,6 @@ function Contas() {
       <p className="muted tiny" style={{ marginBottom: 0 }}>O saldo é sempre calculado: valor inicial + tudo que foi lançado depois da data inicial. Mudou muito? Ajuste o valor inicial ou use “Atualizar valor” em Investimentos.</p>
       {edit && <AccountSheet acc={edit === "new" ? null : edit} onClose={() => setEdit(null)} />}
     </section>
-  );
-}
-
-function Picker({ icon, color, onIcon, onColor }: { icon: string; color: string; onIcon: (v: string) => void; onColor: (v: string) => void }) {
-  return (
-    <>
-      <div className="field"><span>Cor</span>
-        <div className="chips">{COLOR_CHOICES.map((c) => <button key={c} type="button" aria-label={c} className={`chip c-${c} ${color === c ? "on" : ""}`} style={{ width: 34, height: 34, padding: 0, background: "var(--block)", outline: color === c ? "3px solid var(--ink)" : undefined }} onClick={() => onColor(c)} />)}</div>
-      </div>
-      <div className="field"><span>Ícone</span>
-        <div className="chips">{ICON_CHOICES.map((i) => <button key={i} type="button" aria-label={i} className={`chip c-${color} ${icon === i ? "on" : ""}`} style={{ padding: 7 }} onClick={() => onIcon(i)}><Icon name={i} size={18} /></button>)}</div>
-      </div>
-    </>
   );
 }
 
@@ -138,13 +126,13 @@ function AccountSheet({ acc, onClose }: { acc: Account | null; onClose: () => vo
 // ---------- categorias ----------
 function Categorias() {
   const s = useStore();
-  const [edit, setEdit] = useState<Category | "new" | null>(null);
+  const [edit, setEdit] = useState<Category | Category["kind"] | null>(null);
   const list = (k: Category["kind"]) => s.categories.filter((c) => c.kind === k);
   return (
     <div className="dash">
       {(["despesa", "receita"] as const).map((k) => (
         <section key={k} className="card s6">
-          <div className="card-head"><h2>{k === "despesa" ? "Gastos" : "Entradas"}</h2>{k === "despesa" && <button className="btn sm" onClick={() => setEdit("new")}><Icon name="Plus" size={15} /> Nova</button>}</div>
+          <div className="card-head"><h2>{k === "despesa" ? "Gastos" : "Entradas"}</h2><button className="btn sm" onClick={() => setEdit(k)}><Icon name="Plus" size={15} /> Nova</button></div>
           <ul className="list">
             {list(k).map((c) => (
               <li key={c.id}><button className="item" onClick={() => setEdit(c)}><CatDot cat={c} /><span className="name"><b>{c.name}</b>{c.limit ? <span>limite {brl(c.limit)}/mês</span> : null}</span><Icon name="PencilSimple" size={16} /></button></li>
@@ -152,35 +140,8 @@ function Categorias() {
           </ul>
         </section>
       ))}
-      {edit && <CategorySheet cat={edit === "new" ? null : edit} onClose={() => setEdit(null)} />}
+      {edit && <CategorySheet cat={typeof edit === "string" ? null : edit} kind={typeof edit === "string" ? edit : edit.kind} onClose={() => setEdit(null)} />}
     </div>
-  );
-}
-
-function CategorySheet({ cat, onClose }: { cat: Category | null; onClose: () => void }) {
-  const s = useStore();
-  const [c, setC] = useState<Category>(cat ?? { id: newId(), name: "", icon: "DotsThreeCircle", color: "cinza", kind: "despesa", limit: null, order: s.categories.length });
-  const [limit, setLimit] = useState(centsToInput(c.limit));
-  const [confirm, setConfirm] = useState(false);
-  const usedBy = cat ? s.txs.filter((t) => t.categoryId === cat.id).length : 0;
-  const up = (p: Partial<Category>) => setC((x) => ({ ...x, ...p }));
-  return (
-    <Sheet title={cat ? cat.name : "Nova categoria"} onClose={onClose}>
-      <div className="stack">
-        <label className="field"><span>Nome</span><input className="input" value={c.name} onChange={(e) => up({ name: e.target.value })} /></label>
-        <Seg<Category["kind"]> value={c.kind} onChange={(kind) => up({ kind })} options={[["despesa", "Gasto"], ["receita", "Entrada"]]} />
-        {c.kind === "despesa" && <div className="field"><span>Limite por mês (opcional)</span><MoneyInput value={limit} onChange={setLimit} label="Limite" /></div>}
-        <Picker icon={c.icon} color={c.color} onIcon={(icon) => up({ icon })} onColor={(color) => up({ color })} />
-        <div className="row">
-          {cat && <button className="btn danger" onClick={() => {
-            if (usedBy && !confirm) { setConfirm(true); return; }
-            s.remove("categories", cat.id);
-            onClose();
-          }}><Icon name="Trash" size={17} />{confirm ? ` Apagar mesmo (${usedBy} ficam sem categoria)` : ""}</button>}
-          <button className="btn primary grow" disabled={!c.name.trim()} onClick={() => { s.upsert("categories", { ...c, name: c.name.trim(), limit: c.kind === "despesa" ? centsOf(limit) : null }); onClose(); }}>Salvar</button>
-        </div>
-      </div>
-    </Sheet>
   );
 }
 
@@ -229,7 +190,7 @@ function ShortcutSheet({ sc, onClose }: { sc: Shortcut | null; onClose: () => vo
         <div className="field"><span>Valor fixo (deixe vazio para perguntar)</span><MoneyInput value={v} onChange={setV} /></div>
         <div className="grid2">
           <label className="field"><span>Pago com</span><AccountSelect accounts={s.accounts} value={x.accountId} onChange={(accountId) => up({ accountId })} filter={(a) => ["conta", "cartao", "carteira"].includes(a.type)} /></label>
-          <label className="field"><span>Categoria</span><CategorySelect categories={s.categories} value={x.categoryId} onChange={(categoryId) => up({ categoryId })} kind="despesa" /></label>
+          <label className="field"><span>Categoria</span><CategoryDropdown value={x.categoryId} onChange={(categoryId) => up({ categoryId })} kind="despesa" /></label>
         </div>
         <Picker icon={x.icon} color={x.color} onIcon={(icon) => up({ icon })} onColor={(color) => up({ color })} />
         <div className="row">
@@ -272,7 +233,7 @@ function Regras() {
         <label className="field"><span>Se a descrição tiver</span><input className="input" value={pattern} onChange={(e) => setPattern(e.target.value)} placeholder="Ex.: PADARIA" /></label>
         <label className="field"><span>E o valor for (opcional)</span><input className="input" inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} placeholder="Ex.: 6,25" /></label>
         <label className="field"><span>Chamar de</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Padaria do Zé" /></label>
-        <label className="field"><span>Categoria</span><CategorySelect categories={s.categories} value={cat} onChange={setCat} /></label>
+        <label className="field"><span>Categoria</span><CategoryDropdown value={cat} onChange={setCat} /></label>
         <button className="btn primary" disabled={!pattern.trim() && !centsOf(v)} onClick={add}>Adicionar</button>
       </section>
     </div>

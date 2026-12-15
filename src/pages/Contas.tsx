@@ -6,7 +6,8 @@ import { brl } from "../domain/money.ts";
 import { normalize } from "../domain/text.ts";
 import type { Bill, BillInstance, InboxItem } from "../domain/types.ts";
 import { Icon } from "../ui/icons.tsx";
-import { AccountSelect, CategorySelect, centsOf, centsToInput, Empty, MoneyInput, MonthNav, Sheet, useToast } from "../ui/kit.tsx";
+import { CategoryDropdown } from "../ui/categories.tsx";
+import { AccountSelect, centsOf, centsToInput, Empty, MoneyInput, MonthNav, Sheet, useToast } from "../ui/kit.tsx";
 import { BillRow } from "../ui/parts.tsx";
 
 export default function Contas() {
@@ -126,7 +127,7 @@ function BillSheet({ bill, onClose }: { bill: Bill | null; onClose: () => void }
           <label className="field"><span>Vence todo dia</span><input className="input" type="number" min={1} max={31} value={day} onChange={(e) => setDay(Number(e.target.value))} /></label>
           <label className="field"><span>Paga com</span><AccountSelect accounts={s.accounts} value={acc} onChange={setAcc} filter={(a) => ["conta", "cartao", "carteira"].includes(a.type)} /></label>
         </div>
-        <label className="field"><span>Categoria</span><CategorySelect categories={s.categories} value={cat} onChange={setCat} kind="despesa" /></label>
+        <label className="field"><span>Categoria</span><CategoryDropdown value={cat} onChange={setCat} kind="despesa" /></label>
         {!variable && <label className="row small"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Débito automático (o robô lança no fim do dia, se tiver saldo)</label>}
         {bill && <label className="row small"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Ativa</label>}
         <div className="row">
@@ -154,7 +155,7 @@ function OneOffSheet({ month, onClose }: { month: string; onClose: () => void })
           <label className="field"><span>Vence</span><input className="input" type="date" value={due} onChange={(e) => setDue(e.target.value)} /></label>
           <label className="field"><span>Paga com</span><AccountSelect accounts={s.accounts} value={acc} onChange={setAcc} filter={(a) => ["conta", "cartao", "carteira"].includes(a.type)} /></label>
         </div>
-        <label className="field"><span>Categoria</span><CategorySelect categories={s.categories} value={cat} onChange={setCat} kind="despesa" /></label>
+        <label className="field"><span>Categoria</span><CategoryDropdown value={cat} onChange={setCat} kind="despesa" /></label>
         <button className="btn primary" disabled={!name.trim()} onClick={() => {
           s.upsert("billInstances", { id: `avulsa_${newId()}`, billId: null, month: monthOf(due), name: name.trim(), amount: centsOf(v), dueDate: due, accountId: acc, categoryId: cat, source: "manual" } satisfies BillInstance);
           onClose();

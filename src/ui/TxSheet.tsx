@@ -5,7 +5,8 @@ import { suggestPattern } from "../domain/importer.ts";
 import { brl, splitCents } from "../domain/money.ts";
 import type { Tx } from "../domain/types.ts";
 import { newId } from "../data/store.tsx";
-import { AccountSelect, CategoryPicker, centsOf, centsToInput, MoneyInput, Seg, Sheet, useToast } from "./kit.tsx";
+import { CategoryChips } from "./categories.tsx";
+import { AccountSelect, centsOf, centsToInput, MoneyInput, Seg, Sheet, useToast } from "./kit.tsx";
 import { Icon } from "./icons.tsx";
 
 export interface TxPreset {
@@ -102,7 +103,7 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
         </label>
         {!isTransfer && (
           <div className="field"><span>Categoria</span>
-            <CategoryPicker categories={s.categories} value={cat} onChange={setCat} kind={kind === "receita" ? "receita" : "despesa"} />
+            <CategoryChips value={cat} onChange={setCat} kind={kind === "receita" ? "receita" : "despesa"} />
           </div>
         )}
         <div className="grid2">
