@@ -51,7 +51,7 @@ export interface Store extends Collections {
   saveTx: (t: Tx) => void;
   deleteTx: (t: Tx) => void;
   transfer: (a: { from: string; to: string; amount: number; date: string; name?: string; invoiceMonth?: string }) => string[];
-  toggleBill: (inst: BillInstance, bill: Bill | undefined, amount?: number | null) => void;
+  toggleBill: (inst: BillInstance, bill: Bill | undefined, amount?: number | null, by?: "pai" | "fora") => void;
   setBillAmount: (inst: BillInstance, amount: number | null) => void;
   updateValue: (acc: Account, newValue: number) => void;
   importTxs: (chosen: Tx[], projections: Tx[], rules: Rule[]) => void;
@@ -207,12 +207,16 @@ export function StoreProvider({ repo, seed, children }: { repo: Repo; seed: bool
       return { ...(saved ?? {}), ...inst };
     };
 
-    const toggleBill: Store["toggleBill"] = (inst, bill, amount) => {
+    const toggleBill: Store["toggleBill"] = (inst, bill, amount, by) => {
       if (inst.paid) {
-        w([{ op: "del", col: "txs", id: inst.txId ?? billTxId(inst.id) }, set("billInstances", { ...instRow(inst), paid: false, txId: null })]);
+        const ops: Op[] = [set("billInstances", { ...instRow(inst), paid: false, txId: null, paidBy: null })];
+        if (!inst.paidBy) ops.unshift({ op: "del", col: "txs", id: inst.txId ?? billTxId(inst.id) });
+        w(ops);
         return;
       }
       const withAmount = amount != null ? { ...inst, amount } : inst;
+      // pago pelo pai (ou antes, por outro lugar): fica paga, mas nada sai do seu saldo
+      if (by) { w([set("billInstances", { ...instRow(withAmount), paid: true, txId: null, paidBy: by, autoDebitFailed: false })]); return; }
       const tx = payBillTx(withAmount, bill, today, now());
       w([set("txs", tx), set("billInstances", { ...instRow(withAmount), paid: true, txId: tx.id, autoDebitFailed: false })]);
     };
@@ -220,7 +224,7 @@ export function StoreProvider({ repo, seed, children }: { repo: Repo; seed: bool
     const setBillAmount: Store["setBillAmount"] = (inst, amount) => {
       const ops: Op[] = [set("billInstances", { ...instRow(inst), amount })];
       // já paga: corrige o lançamento junto
-      if (inst.paid && amount != null) {
+      if (inst.paid && !inst.paidBy && amount != null) {
         const t = cols.txs.find((x) => x.id === (inst.txId ?? billTxId(inst.id)));
         if (t) ops.push(set("txs", { ...t, amount: -Math.abs(amount) }));
       }

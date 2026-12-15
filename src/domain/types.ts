@@ -82,6 +82,7 @@ export interface BillInstance {
   categoryId?: string | null;
   paid?: boolean;
   txId?: string;
+  paidBy?: "pai" | "fora" | null; // pago sem sair do seu saldo: pelo pai, ou antes/por outro lugar (sem lançamento)
   barcode?: string;
   pix?: string;
   source?: "claude" | "manual";

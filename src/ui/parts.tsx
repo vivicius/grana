@@ -56,6 +56,7 @@ export function BillRow({ inst }: { inst: BillInstance }) {
 
   const toggle = () => {
     if (!inst.paid && amount == null) { setAsk(true); return; }
+    if (inst.paid && inst.paidBy) { s.toggleBill(inst, bill); toast(`${name} desmarcada`); return; }
     s.toggleBill(inst, bill);
     toast(inst.paid ? `${name} desmarcada` : `${name} paga: ${brl(amount ?? 0)}`, () => s.toggleBill({ ...inst, paid: !inst.paid, txId: inst.paid ? undefined : `bill_${inst.id}` }, bill));
   };
@@ -69,7 +70,7 @@ export function BillRow({ inst }: { inst: BillInstance }) {
         <button className="name" style={{ background: "none", border: 0, textAlign: "left", padding: 0 }} onClick={() => setAsk(true)}>
           <b>{name}</b>
           <span>
-            dia {inst.dueDate?.slice(8, 10)}{acc ? ` · ${acc.name}` : ""}{bill?.autoDebit ? " · débito automático" : ""}
+            dia {inst.dueDate?.slice(8, 10)}{inst.paidBy === "pai" ? " · pai pagou" : inst.paidBy === "fora" ? " · paga por fora" : acc ? ` · ${acc.name}` : ""}{bill?.autoDebit && !inst.paidBy ? " · débito automático" : ""}
             {inst.source === "claude" ? " · achado no Gmail" : ""}
           </span>
         </button>
@@ -94,16 +95,24 @@ function BillAmountSheet({ inst, onClose }: { inst: BillInstance; onClose: () =>
   const copy = (txt: string) => navigator.clipboard?.writeText(txt).then(() => toast("Copiado"));
   return (
     <Sheet title={name} onClose={onClose}>
-      <div className="stack">
+      {/* Enter salva o valor */}
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); if (!cents) return; s.setBillAmount(inst, cents); toast("Valor salvo"); onClose(); }}>
         <MoneyInput value={v} onChange={setV} autoFocus />
         {inst.barcode && <button className="btn" onClick={() => copy(inst.barcode!)}><Icon name="Copy" size={17} /> Copiar código de barras</button>}
         {inst.pix && <button className="btn" onClick={() => copy(inst.pix!)}><Icon name="Copy" size={17} /> Copiar Pix copia-e-cola</button>}
         <div className="row">
-          <button className="btn grow" disabled={!cents} onClick={() => { s.setBillAmount(inst, cents); toast("Valor salvo"); onClose(); }}>Só salvar o valor</button>
-          {!inst.paid && <button className="btn primary grow" disabled={!cents} onClick={() => { s.toggleBill(inst, bill, cents); toast(`${name} paga: ${brl(cents ?? 0)}`); onClose(); }}>Marcar como paga</button>}
+          <button type="submit" className="btn grow" disabled={!cents}>Só salvar o valor</button>
+          {!inst.paid && <button type="button" className="btn primary grow" disabled={!cents} onClick={() => { s.toggleBill(inst, bill, cents); toast(`${name} paga: ${brl(cents ?? 0)}`); onClose(); }}>Marcar como paga</button>}
         </div>
-        {inst.billId === null && <button className="btn ghost danger" onClick={() => { s.remove("billInstances", inst.id); onClose(); }}><Icon name="Trash" size={16} /> Tirar da lista</button>}
-      </div>
+        {!inst.paid && (
+          <div className="row">
+            <button type="button" className="btn grow" onClick={() => { s.toggleBill(inst, bill, cents, "pai"); toast(`${name}: pai pagou (não saiu do seu saldo)`); onClose(); }}><Icon name="HandHeart" size={17} /> Pai pagou</button>
+            <button type="button" className="btn grow" onClick={() => { s.toggleBill(inst, bill, cents, "fora"); toast(`${name}: já estava paga (não saiu do seu saldo)`); onClose(); }}><Icon name="CheckCircle" size={17} /> Já estava paga</button>
+          </div>
+        )}
+        {inst.paid && <button type="button" className="btn" onClick={() => { s.toggleBill(inst, bill); toast(`${name} desmarcada`); onClose(); }}>Desmarcar{inst.paidBy ? "" : " (apaga o gasto lançado)"}</button>}
+        {inst.billId === null && <button type="button" className="btn ghost danger" onClick={() => { s.remove("billInstances", inst.id); onClose(); }}><Icon name="Trash" size={16} /> Tirar da lista</button>}
+      </form>
     </Sheet>
   );
 }
