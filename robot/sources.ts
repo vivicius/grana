@@ -3,14 +3,37 @@ import type { Market, NewsItem } from "../src/domain/types.ts";
 import { safe } from "./safe.ts";
 
 const UA = { "user-agent": "Mozilla/5.0 (grana-robo)" };
-async function json(url: string, headers: Record<string, string> = {}) {
-  const r = await fetch(url, { headers: { ...UA, ...headers }, signal: AbortSignal.timeout(20000) });
-  if (!r.ok) throw new Error(`${r.status} ${url}`);
-  return r.json();
+// Os servidores do GitHub são compartilhados: às vezes uma API responde "muitos pedidos" (429), 304 ou 5xx.
+// Tenta de novo uma vez, 2 s depois, antes de desistir.
+const transient = (status: number) => status === 304 || status === 429 || status >= 500;
+async function json(url: string, headers: Record<string, string> = {}, tries = 2) {
+  for (let i = 1; ; i++) {
+    let r: Response;
+    try {
+      r = await fetch(url, { headers: { ...UA, ...headers }, signal: AbortSignal.timeout(20000) });
+    } catch (e) {
+      if (i >= tries) throw e;
+      await new Promise((ok) => setTimeout(ok, 2000));
+      continue;
+    }
+    if (r.ok) return r.json();
+    await r.body?.cancel();
+    if (!transient(r.status) || i >= tries) throw new Error(`${r.status} ${url}`);
+    await new Promise((ok) => setTimeout(ok, 2000));
+  }
 }
 const brDate = (s: string) => s.split("/").reverse().join("-"); // dd/mm/aaaa -> aaaa-mm-dd
 
-/** Banco Central (SGS): últimos n valores de uma série. */
+/** Banco Central (SGS) por período: a API passou a recusar "últimos N" acima de 10 (responde 304). */
+async function sgsSince(code: number, months: number, now: number): Promise<{ date: string; value: number }[]> {
+  const d = new Date(now);
+  d.setUTCMonth(d.getUTCMonth() - months);
+  const br = (x: Date) => `${String(x.getUTCDate()).padStart(2, "0")}/${String(x.getUTCMonth() + 1).padStart(2, "0")}/${x.getUTCFullYear()}`;
+  const rows = await json(`https://api.bcb.gov.br/dados/serie/bcdata.sgs.${code}/dados?formato=json&dataInicial=${br(d)}&dataFinal=${br(new Date(now))}`);
+  return (rows as { data: string; valor: string }[]).map((r) => ({ date: brDate(r.data), value: Number(r.valor) }));
+}
+
+/** Banco Central (SGS): últimos n valores de uma série (n até 10). */
 async function sgs(code: number, n: number): Promise<{ date: string; value: number }[]> {
   const rows = await json(`https://api.bcb.gov.br/dados/serie/bcdata.sgs.${code}/dados/ultimos/${n}?formato=json`);
   return (rows as { data: string; valor: string }[]).map((r) => ({ date: brDate(r.data), value: Number(r.valor) }));
@@ -47,7 +70,7 @@ export async function fetchMarket(prev: Market | null, tickers: string[], now: n
     attempt("CDI diário", () => sgs(12, 1)),
     attempt("CDI anual", () => sgs(4389, 1)),
     attempt("Selic", () => sgs(432, 1)),
-    attempt("IPCA", () => sgs(433, 12)),
+    attempt("IPCA", async () => (await sgsSince(433, 15, now)).slice(-12)),
   ]);
   if (cdiDay?.[0]) m.cdi = { date: cdiDay[0].date, dailyPct: cdiDay[0].value, annualPct: cdiYear?.[0]?.value ?? m.cdi?.annualPct ?? 0 };
   if (selic?.[0]) m.selic = selic[0].value;
@@ -55,6 +78,11 @@ export async function fetchMarket(prev: Market | null, tickers: string[], now: n
 
   const usd = await attempt("dólar", () => json("https://economia.awesomeapi.com.br/json/last/USD-BRL"));
   if (usd?.USDBRL?.bid) m.usdbrl = Number(usd.USDBRL.bid);
+  else {
+    // reserva oficial: dólar comercial (venda) do Banco Central, série 1 do SGS
+    const bcb = await attempt("dólar (Banco Central)", () => sgs(1, 1));
+    if (bcb?.[0]?.value) m.usdbrl = bcb[0].value;
+  }
 
   // CoinGecko (a Binance bloqueia os servidores do GitHub, que ficam nos EUA)
   const cg = await attempt("bitcoin", () => json("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=bitcoin&price_change_percentage=24h,7d,30d"));
