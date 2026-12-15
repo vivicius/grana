@@ -7,6 +7,7 @@ import type { Tx } from "../domain/types.ts";
 import { Icon } from "./icons.tsx";
 import { SyncBadge } from "./kit.tsx";
 import TxSheet, { type TxPreset } from "./TxSheet.tsx";
+import { onEnterKey } from "./enterSubmits.ts";
 import Inicio from "../pages/Inicio.tsx";
 
 const Lancamentos = lazy(() => import("../pages/Lancamentos.tsx"));
@@ -50,6 +51,10 @@ export default function Shell() {
   const s = useStore();
   const [{ route, arg }, setLoc] = useState(parse);
   const [sheet, setSheet] = useState<{ preset?: TxPreset; tx?: Tx } | null>(null);
+  useEffect(() => {
+    addEventListener("keydown", onEnterKey);
+    return () => removeEventListener("keydown", onEnterKey);
+  }, []);
 
   useEffect(() => {
     // "#/lancar" (atalho do ícone no Android) abre direto a tela de lançar
