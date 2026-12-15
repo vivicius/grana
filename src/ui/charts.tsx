@@ -1,5 +1,5 @@
 // Gráficos em SVG puro: colunas (1 ou mais séries) e linha. Toque/passe o mouse para ver os valores.
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { brl } from "../domain/money.ts";
 
 export interface Series { key: string; label: string; color: string } // color = nome do bloco ("menta")
@@ -180,8 +180,8 @@ export function Pie({ slices, total, centerLabel = "Total", format = brl, picked
             opacity={hot && hot !== a.key ? 0.35 : 1}
             onMouseEnter={() => setHot(a.key)} onMouseLeave={() => setHot(null)} onClick={() => tap(a.key)} style={{ cursor: "pointer", transition: "opacity .15s" }} />
         ))}
-        <text x={C} y={C - 6} textAnchor="middle" className="pie-k">{cur ? cur.label : centerLabel}</text>
-        <text x={C} y={C + 14} textAnchor="middle" className="pie-v">{format(cur ? cur.value : total)}</text>
+        <FitText x={C} y={C - 6} max={r * 2 - 14} className="pie-k" text={cur ? cur.label : centerLabel} />
+        <FitText x={C} y={C + 14} max={r * 2 - 18} className="pie-v" text={format(cur ? cur.value : total)} />
         {cur && <text x={C} y={C + 30} textAnchor="middle" className="pie-k">{pct(cur.value)}</text>}
       </svg>
       <ul className="pie-list">
@@ -197,5 +197,25 @@ export function Pie({ slices, total, centerLabel = "Total", format = brl, picked
         ))}
       </ul>
     </div>
+  );
+}
+
+/** Texto de SVG que encolhe para caber na largura (ex.: o valor no furo da pizza). "R$" fica menor que o número. */
+function FitText({ x, y, max, className, text }: { x: number; y: number; max: number; className: string; text: string }) {
+  const ref = useRef<SVGTextElement>(null);
+  const [size, setSize] = useState<number | null>(null); // px; null = o tamanho do CSS
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.fontSize = "";
+    const base = parseFloat(getComputedStyle(el).fontSize) || 16;
+    const w = el.getBBox().width;
+    setSize(w > max ? Math.floor(base * (max / w) * 10) / 10 : null);
+  }, [text, max]);
+  const m = /^(-?R\$)\s?(.*)$/.exec(text);
+  return (
+    <text ref={ref} x={x} y={y} textAnchor="middle" className={className} style={size ? { fontSize: `${size}px` } : undefined}>
+      {m ? <><tspan className="pie-cur">{m[1]} </tspan>{m[2]}</> : text}
+    </text>
   );
 }

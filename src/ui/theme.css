@@ -381,6 +381,7 @@ button.item:hover { background: color-mix(in srgb, var(--bg) 60%, transparent); 
 .pie svg { width: 100%; height: auto; display: block; }
 .pie-k { font-size: 11px; font-weight: 700; fill: var(--muted, var(--ink)); }
 .pie-v { font-size: 17px; font-weight: 800; fill: var(--ink); font-family: var(--head); }
+.pie-cur { font-size: .7em; font-weight: 700; }
 .pie-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .pie-list button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 5px 6px; border: 0; border-radius: 8px; background: none; color: var(--ink); font-size: 13.5px; text-align: left; }
 .pie-list button.on, .pie-list button:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
