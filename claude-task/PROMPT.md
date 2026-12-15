@@ -18,11 +18,14 @@ Use o conector do Gmail (`search_threads`, `get_thread`, `download_gmail_attachm
 - **Contas fixas:** leia `C:\Financas-segredos\contas-fixas.json` (nomes e remetentes das contas do Vini) e busque também `from:<remetente> newer_than:35d` para cada uma.
 - **Extratos do Nubank:** `from:nubank newer_than:35d has:attachment (filename:csv OR filename:ofx)`
 
-Ignore propaganda, recibo de conta **já paga** ("pagamento confirmado", "recebemos seu pagamento") e a fatura do **cartão Nubank**, que o app já calcula sozinho.
+Ignore propaganda, recibo de conta **já paga** ("pagamento confirmado", "recebemos seu pagamento", "Pix Automático ... concluído") e o **aviso/boleto** da fatura do cartão Nubank (o app já calcula a fatura e o pagamento sai da conta).
+
+O que **entra** do Nubank, como extrato: o extrato da conta ("Extrato da sua conta do Nubank") e o **CSV da fatura** do cartão ("Extrato da fatura do Cartão Nubank"). O app reconhece sozinho se é conta ou cartão e não duplica o que já estiver lançado.
+**Um arquivo por e-mail:** quando vier .csv, .ofx e .pdf juntos, entregue só o .csv (sem .csv, o .ofx). Nunca o .pdf.
 
 ## 2. Montar a lista
 
-Escreva um arquivo JSON (lista) na pasta de rascunho da sessão. Um item por boleto ou extrato. O `id` é sempre `mail_` + o id da mensagem do Gmail; com mais de um anexo na mesma mensagem, acrescente `_1`, `_2`, e assim por diante. Assim nada duplica, mesmo rodando duas vezes.
+Escreva um arquivo JSON (lista) na pasta de rascunho da sessão. Um item por boleto ou extrato. O `id` é sempre `mail_` + o id da mensagem do Gmail (para extrato, `mail_<id>_1`, já que vai um arquivo por e-mail). Assim nada duplica, mesmo rodando duas vezes.
 
 **Boleto:**
 
