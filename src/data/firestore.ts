@@ -10,8 +10,8 @@ import {
   getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut as fbSignOut, type User,
 } from "firebase/auth";
 import {
-  CACHE_SIZE_UNLIMITED, collection, doc, getDocFromServer, getDocsFromCache, initializeFirestore, onSnapshot,
-  persistentLocalCache, persistentMultipleTabManager, query, serverTimestamp, Timestamp, where, writeBatch,
+  CACHE_SIZE_UNLIMITED, clearIndexedDbPersistence, collection, doc, getDocFromServer, getDocsFromCache, initializeFirestore, onSnapshot,
+  persistentLocalCache, persistentMultipleTabManager, query, serverTimestamp, terminate, Timestamp, waitForPendingWrites, where, writeBatch,
   type Firestore,
 } from "firebase/firestore";
 import { firebaseConfig } from "./firebase-config.ts";
@@ -47,6 +47,24 @@ export async function signIn() {
 }
 
 export const signOut = () => fbSignOut(firebase().auth);
+
+/**
+ * Sair de verdade: espera o que falta subir para a nuvem, sai da conta e apaga a cópia local
+ * (o cache offline tem todos os lançamentos). Assim nada fica num computador emprestado.
+ */
+export async function signOutAndForget(): Promise<void> {
+  const { db, auth } = firebase();
+  const synced = await Promise.race([
+    waitForPendingWrites(db).then(() => true),
+    new Promise<boolean>((r) => setTimeout(() => r(false), 8000)),
+  ]);
+  if (!synced) throw new Error("Ainda tem lançamento esperando internet para subir. Conecte e tente de novo.");
+  await fbSignOut(auth);
+  await terminate(db);
+  await clearIndexedDbPersistence(db).catch(() => {}); // outra aba aberta impede; ela já está deslogada
+  for (const k of Object.keys(localStorage)) if (k.startsWith("grana2:") && k !== "grana2:theme") localStorage.removeItem(k);
+  location.reload();
+}
 
 /** O servidor já tem os dados iniciais? (só pergunta online, para nunca semear por cima do que existe) */
 export async function serverSettings(uid: string): Promise<Record<string, unknown> | null> {

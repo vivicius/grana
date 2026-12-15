@@ -27,6 +27,6 @@ export async function accessToken(sa: ServiceAccount, scopes: string[]): Promise
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${head}.${claim}.${b64url(sig)}` }),
   });
-  if (!res.ok) throw new Error(`login do robô falhou: ${res.status} ${await res.text()}`);
+  if (!res.ok) throw new Error(`login do robô falhou: ${res.status} ${(await res.json().catch(() => ({})))?.error ?? ""}`);
   return (await res.json()).access_token;
 }

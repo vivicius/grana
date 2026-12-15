@@ -9,11 +9,16 @@ import App from "./App.tsx";
 const t = localStorage.getItem("grana2:theme") ?? "auto";
 document.documentElement.dataset.theme = t === "auto" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : t;
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+// Dentro de uma moldura de outro site (golpe de clique escondido): não desenha nada.
+if (window.top !== window.self) {
+  document.body.textContent = "O Grana só abre no próprio endereço.";
+} else {
+  createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
+}
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   navigator.serviceWorker.register(import.meta.env.BASE_URL + "sw.js").catch(() => { /* navegador sem suporte: o app segue funcionando, só sem modo offline */ });

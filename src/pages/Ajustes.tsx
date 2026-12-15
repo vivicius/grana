@@ -352,7 +352,7 @@ function Geral() {
           <button className="btn" onClick={backup}><Icon name="DownloadSimple" size={17} /> Baixar backup</button>
           <button className="btn" onClick={() => file.current?.click()}><Icon name="UploadSimple" size={17} /> Importar arquivo</button>
           <input ref={file} type="file" accept=".json,application/json" hidden onChange={(e) => pick(e.target.files?.[0])} />
-          {s.mode === "firebase" && <button className="btn" onClick={async () => (await import("../data/firestore.ts")).signOut()}><Icon name="SignOut" size={17} /> Sair</button>}
+          {s.mode === "firebase" && <button className="btn" onClick={async () => { try { await (await import("../data/firestore.ts")).signOutAndForget(); } catch (e) { toast((e as Error).message); } }}><Icon name="SignOut" size={17} /> Sair e apagar deste aparelho</button>}
         </div>
         <p className="muted tiny" style={{ margin: 0 }}>{s.txs.length} lançamentos · {s.accounts.length} contas · {s.rules.length} regras</p>
         {uid && (

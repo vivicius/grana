@@ -21,7 +21,7 @@ export async function sendAll(project: string, token: string, devices: string[],
       if (res.ok) continue;
       const text = await res.text();
       if (res.status === 404 || text.includes("UNREGISTERED")) dead.add(device);
-      else console.warn(`notificação falhou (${res.status}): ${text.slice(0, 200)}`);
+      else console.warn(`notificação falhou (${res.status})`);
     }
   }
   return [...dead];

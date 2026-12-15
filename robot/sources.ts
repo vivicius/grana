@@ -1,5 +1,6 @@
 // De onde vêm os números do painel Mercado. Cada fonte é independente: se uma falhar, fica o valor anterior.
 import type { Market, NewsItem } from "../src/domain/types.ts";
+import { safe } from "./safe.ts";
 
 const UA = { "user-agent": "Mozilla/5.0 (grana-robo)" };
 async function json(url: string, headers: Record<string, string> = {}) {
@@ -16,7 +17,7 @@ async function sgs(code: number, n: number): Promise<{ date: string; value: numb
 }
 
 async function attempt<T>(name: string, f: () => Promise<T>): Promise<T | undefined> {
-  try { return await f(); } catch (e) { console.warn(`fonte ${name} falhou: ${(e as Error).message}`); return undefined; }
+  try { return await f(); } catch (e) { console.warn(`fonte ${name} falhou: ${safe((e as Error).message)}`); return undefined; }
 }
 
 function decodeXml(s: string) {
@@ -75,7 +76,7 @@ export async function fetchMarket(prev: Market | null, tickers: string[], now: n
   // cotações de ações/BDRs: Yahoo (sem chave); brapi se houver BRAPI_TOKEN
   const quotes = { ...(m.quotes ?? {}) };
   for (const t of tickers) {
-    const q = await attempt(`cotação ${t}`, async () => {
+    const q = await attempt("cotação de ação", async () => {
       const token = Deno.env.get("BRAPI_TOKEN");
       if (token) {
         const r = await json(`https://brapi.dev/api/quote/${t}`, { authorization: `Bearer ${token}` });

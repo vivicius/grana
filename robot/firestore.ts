@@ -13,7 +13,7 @@ export class Firestore {
       body: body ? JSON.stringify(body) : undefined,
     });
     if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`Firestore ${method} ${url}: ${res.status} ${await res.text()}`);
+    if (!res.ok) throw new Error(`Firestore ${method}: ${res.status} ${(await res.json().catch(() => ({})))?.error?.status ?? ""}`);
     return res.json();
   }
 
