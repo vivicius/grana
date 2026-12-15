@@ -159,3 +159,34 @@ Deno.test("fatura antiga não rouba os anotados da fatura em aberto", () => {
   const cur = toDrafts(cardFile("2026-12-09,Viacao,6.25\n"), start, [seed], { ...ctx, accounts: [conta, start] });
   assertEquals(cur.drafts[0].matchId, "s1");
 });
+
+// A fatura parcial (baixada no meio do mês) às vezes tem a data da compra e a final, a do lançamento (um dia depois).
+const keep = (r: { drafts: { tx: Tx; duplicate: boolean }[] }) => r.drafts.filter((d) => !d.duplicate).map((d) => d.tx);
+const partial = "2026-11-27,Transportes*Bus,6.25\n2026-11-27,Transportes*Bus,6.25\n2026-11-27,Transportes*Bus,6.25\n2026-11-27,Acquaville,18.36\n";
+const final = "2026-11-28,Transportes*Bus,6.25\n2026-11-28,Transportes*Bus,6.25\n2026-11-28,Acquaville,18.36\n2026-11-27,Transportes*Bus,6.25\n2026-12-01,Transportes*Bus,6.25\n";
+
+Deno.test("fatura parcial e depois a final: compra que mudou de dia não entra de novo", () => {
+  const first = keep(toDrafts(cardFile(partial), card, [], ctx));
+  const r = toDrafts(cardFile(final), card, first, ctx);
+  assertEquals(keep(r).map((t) => t.date), ["2026-12-01"]); // só o busão novo
+  assertEquals(balanceOf(card, [...first, ...keep(r)]), -(625 * 4 + 1836));
+});
+
+Deno.test("fatura final e depois a parcial: também não duplica", () => {
+  const first = keep(toDrafts(cardFile(final), card, [], ctx));
+  const r = toDrafts(cardFile(partial), card, first, ctx);
+  assertEquals(keep(r).length, 0);
+});
+
+Deno.test("compra igual em outra fatura, a 3 dias, é outra compra", () => {
+  const dec = keep(toDrafts(cardFile("2026-12-05,Transportes*Bus,6.25\n"), card, [], ctx)); // fatura de dezembro
+  const r = toDrafts(cardFile("2026-12-08,Transportes*Bus,6.25\n"), card, dec, ctx); // fecha dia 7: já é janeiro
+  assertEquals(keep(r).length, 1);
+});
+
+Deno.test("conta (cada linha tem identificador do banco): Pix igual em dias vizinhos são dois Pix", () => {
+  const head = "Data,Valor,Identificador,Descrição\n";
+  const nov = keep(toDrafts(parseStatement("x.csv", head + "30/11/2026,-4.50,p1,Pix Marcela\n").rows, conta, [], ctx));
+  const r = toDrafts(parseStatement("x.csv", head + "01/12/2026,-4.50,p2,Pix Marcela\n").rows, conta, nov, ctx);
+  assertEquals(keep(r).length, 1);
+});

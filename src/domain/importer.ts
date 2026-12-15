@@ -9,7 +9,7 @@ import { hash, normalize, titleCase } from "./text.ts";
 import type { Account, Rule, Tx, TxKind } from "./types.ts";
 
 export type FileKind = "conta" | "cartao" | "desconhecido";
-export interface ParsedRow { date: string; amount: number; description: string; externalId: string }
+export interface ParsedRow { date: string; amount: number; description: string; externalId: string; synthetic?: boolean } // synthetic: id montado por nós (o banco não deu)
 export interface ParseResult { kind: FileKind; rows: ParsedRow[] }
 
 /** CSV com aspas ("a, b" fica num campo só). Detecta , ou ; como separador. */
@@ -64,7 +64,7 @@ function withIds(rows: (Omit<ParsedRow, "externalId"> & { id: string })[]): Pars
     const base = `${r.date}|${r.amount}|${r.description}`;
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
-    return { ...r, externalId: `${base}#${n}` };
+    return { ...r, externalId: `${base}#${n}`, synthetic: true };
   });
 }
 
@@ -158,6 +158,7 @@ export interface Draft {
   suggested: boolean; // uma regra preencheu nome/categoria
   duplicate: boolean; // já existe (mesmo id, ou lançado à mão com mesmo valor e data próxima)
   matchId?: string; // o lançamento manual que parece ser este
+  movedFrom?: string; // já importado antes com outra data (o banco mudou o dia da compra)
   beforeStart?: boolean; // já está dentro do valor do começo da conta: entra só como histórico, não mexe no saldo
   confirmsForecast?: boolean; // é uma parcela que estava prevista
 }
@@ -186,6 +187,13 @@ export function toDrafts(rows: ParsedRow[], acc: Account, existing: Tx[], ctx: I
   const ownPrefix = `imp_${acc.id}_`;
   const candidates = existing.filter((t) => t.accountId === acc.id && t.status === "ok" && !t.id.startsWith(ownPrefix) && !t.id.startsWith("inst_"));
   const used = new Set<string>();
+  // Sem identificador do banco (fatura do cartão), o id leva a data. Se o banco muda o dia da compra entre
+  // a fatura parcial e a final, o id muda. Então: o que já foi importado da mesma fatura e que este arquivo
+  // não reconhece pelo id pode ser a mesma compra com outra data.
+  const fileIds = new Set(rows.map((r) => importId(acc.id, r.externalId)));
+  const ownStray = acc.type === "cartao"
+    ? existing.filter((t) => t.accountId === acc.id && t.status === "ok" && t.id.startsWith(ownPrefix) && !fileIds.has(t.id))
+    : [];
 
   const drafts: Draft[] = rows.map((r): Draft => {
     const d = draftOf(r);
@@ -233,6 +241,21 @@ export function toDrafts(rows: ParsedRow[], acc: Account, existing: Tx[], ctx: I
     if (best) {
       used.add(best.id);
       return { tx, suggested: !!rule, duplicate: true, matchId: best.id };
+    }
+    if (r.synthetic && rowInvoice) {
+      const closer = (c: Tx, b: Tx) => (c.description === r.description) !== (b.description === r.description)
+        ? c.description === r.description
+        : Math.abs(daysBetween(c.date, r.date)) < Math.abs(daysBetween(b.date, r.date));
+      let moved: Tx | null = null;
+      for (const c of ownStray) {
+        if (used.has(c.id) || c.amount !== r.amount || Math.abs(daysBetween(r.date, c.date)) > 3) continue;
+        if (itemInvoiceMonth(c, cd, dd) !== rowInvoice) continue;
+        if (!moved || closer(c, moved)) moved = c;
+      }
+      if (moved) {
+        used.add(moved.id);
+        return { tx, suggested: !!rule, duplicate: true, movedFrom: moved.date };
+      }
     }
     return { tx, suggested: !!rule, duplicate: false };
   }

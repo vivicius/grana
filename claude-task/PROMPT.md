@@ -51,8 +51,11 @@ Escreva um arquivo JSON (lista) na pasta de rascunho da sessão. Um item por bol
 **Extrato:** baixe o anexo .csv ou .ofx com `download_gmail_attachment` e aponte o caminho:
 
 ```json
-{ "id": "mail_18c2f0a1b2c3_1", "type": "extrato", "file": "C:\\caminho\\do\\anexo.csv", "emailSubject": "Seu extrato", "emailDate": "2026-12-01" }
+{ "id": "mail_18c2f0a1b2c3_1", "type": "extrato", "file": "C:\\caminho\\do\\anexo.csv", "fileName": "NU_123456789_01DEZ2026_14DEZ2026.csv", "emailSubject": "Seu extrato", "emailDate": "2026-12-01" }
 ```
+
+`fileName` é o nome original do anexo no e-mail (é o que aparece no app), mesmo que o arquivo baixado tenha outro nome.
+
 
 ## 3. Entregar
 

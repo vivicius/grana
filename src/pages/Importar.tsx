@@ -202,7 +202,7 @@ function Review({ loaded, onDone }: { loaded: Loaded; onDone: () => void }) {
                       <div className="muted tiny">
                         {dayLabel(d.tx.date)} · {d.tx.description}
                         {d.tx.installment ? ` · parcela ${d.tx.installment.n}/${d.tx.installment.total}` : ""}
-                        {d.duplicate ? (d.matchId ? " · parece o que você lançou à mão" : " · já importado") : ""}
+                        {d.duplicate ? (d.matchId ? " · parece o que você lançou à mão" : d.movedFrom ? ` · já importado com data de ${dayLabel(d.movedFrom)}` : " · já importado") : ""}
                         {d.confirmsForecast ? " · confirma a parcela prevista" : ""}
                         {d.beforeStart && !d.duplicate ? " · só histórico" : ""}
                       </div>
