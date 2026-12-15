@@ -11,6 +11,8 @@ import { Columns, Pie, type PieSlice } from "../ui/charts.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { Bar, CatDot, centsOf, centsToInput, MoneyInput, Sheet } from "../ui/kit.tsx";
 
+const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+
 export default function Planejamento() {
   const s = useStore();
   const now = monthOf(s.today);
@@ -49,7 +51,7 @@ export default function Planejamento() {
       const c = x.categoryId ? s.catById.get(x.categoryId) : undefined;
       return { key: x.categoryId ?? "none", label: c?.name ?? "Sem categoria", value: x.amount, color: c?.color ?? "cinza", icon: c ? <CatDot cat={c} size={20} /> : undefined };
     });
-    if (rest > 0) out.push({ key: "outros", label: `Outras ${slices.length - top.length}`, value: rest, color: "areia" });
+    if (rest > 0) out.push({ key: "outros", label: `Outras (${slices.length - top.length})`, value: rest, color: "areia" });
     return { total, slices: out };
   }, [period, now, s.txs, s.catById]);
 
@@ -82,7 +84,7 @@ export default function Planejamento() {
         <section className="card s7" aria-label="Gastos por categoria">
           <div className="card-head"><h2>Para onde foi o dinheiro</h2></div>
           <div className="chips" style={{ marginBottom: 12 }}>
-            {([["mes", monthName(now)], ["passado", monthName(shiftMonth(now, -1))], ["tudo", "Tudo"]] as const).map(([k, label]) => (
+            {([["mes", cap(monthName(now))], ["passado", cap(monthName(shiftMonth(now, -1)))], ["tudo", "Tudo"]] as const).map(([k, label]) => (
               <button key={k} className={`chip ${period === k ? "on" : ""}`} onClick={() => setPeriod(k)}>{label}</button>
             ))}
           </div>
