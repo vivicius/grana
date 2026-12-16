@@ -11,15 +11,15 @@ Deno.test("compra no crédito vai para o cartão", () => {
 });
 
 Deno.test("compra no débito sai da conta", () => {
-  assertEquals(parseNubank("Compra no débito aprovada", "Compra de R$ 3,50 APROVADA em RAPIDO REFEICOES no débito."),
-    { kind: "despesa", on: "conta", amount: 350, party: "RAPIDO REFEICOES" });
+  assertEquals(parseNubank("Compra no débito aprovada", "Compra de R$ 3,50 APROVADA em LANCHONETE EXEMPLO no débito."),
+    { kind: "despesa", on: "conta", amount: 350, party: "LANCHONETE EXEMPLO" });
 });
 
 Deno.test("Pix enviado e recebido", () => {
-  assertEquals(parseNubank("Transferência enviada", "Você enviou uma transferência de R$ 4,50 para Marcela Jamir Alves."),
-    { kind: "despesa", on: "conta", amount: 450, party: "MARCELA JAMIR ALVES" });
-  assertEquals(parseNubank("Transferência recebida", "Você recebeu uma transferência de R$ 12,50 de MURILO FERNANDES SILVA."),
-    { kind: "receita", on: "conta", amount: 1250, party: "MURILO FERNANDES SILVA" });
+  assertEquals(parseNubank("Transferência enviada", "Você enviou uma transferência de R$ 4,50 para Fulana de Tal."),
+    { kind: "despesa", on: "conta", amount: 450, party: "FULANA DE TAL" });
+  assertEquals(parseNubank("Transferência recebida", "Você recebeu uma transferência de R$ 12,50 de CICLANO DA SILVA."),
+    { kind: "receita", on: "conta", amount: 1250, party: "CICLANO DA SILVA" });
   assertEquals(parseNubank("Pix no crédito", "Seu Pix no crédito de R$ 116,38 para GOOGLE BRASIL foi realizado."),
     { kind: "despesa", on: "cartao", amount: 11638, party: "GOOGLE BRASIL" });
 });
@@ -33,11 +33,28 @@ Deno.test("o que não é gasto é ignorado; o que mexe em dinheiro mas não sei 
   assertEquals(parseNubank("?", "Algo de R$ 9,99 aconteceu"), null);
 });
 
+Deno.test("alerta de preço (Bitcoin subiu/caiu) é só informação: ignora; compra de cripto de verdade fica para revisar", () => {
+  const ign = [
+    ["Bitcoin subiu 3%", "O Bitcoin subiu 3,21% nas últimas 24 horas e está cotado a R$ 560.312,45."],
+    ["Alerta de preço", "O preço do Bitcoin atingiu R$ 600.000,00."],
+    ["BTC caiu 6%", "Bitcoin caiu 6% hoje: R$ 498.120,00. Bom momento para comprar?"],
+    ["Nubank Cripto", "Ethereum está em queda de 9% em 24h, valendo R$ 18.204,77."],
+    ["Seu investimento em cripto", "Seu Bitcoin valorizou 3% e agora vale R$ 1.240,10."],
+  ];
+  for (const [t, b] of ign) assertEquals(parseNubank(t, b), "ignorar", b);
+  assertEquals(parseNubank("Compra de cripto", "Sua compra de R$ 50,00 em Bitcoin foi concluída."), null);
+  assertEquals(parseNubank("Compra programada", "Compra programada de Bitcoin no valor de R$ 25,00 realizada."), null);
+  assertEquals(parseNubank("Venda concluída", "Você vendeu R$ 100,00 de Bitcoin."), null);
+  // "caiu" sem falar de cotação continua sendo lido normalmente
+  assertEquals(parseNubank("Transferência recebida", "Caiu na conta! Você recebeu uma transferência de R$ 80,00 de CICLANO DA SILVA."),
+    { kind: "receita", on: "conta", amount: 8000, party: "CICLANO DA SILVA" });
+});
+
 const acc = (id: string, type: Account["type"]): Account => ({ id, name: id, type, icon: "Bank", color: "azul", initial: 0, initialDate: "2026-12-14", order: 0 });
 const accounts = [acc("conta", "conta"), acc("cartao", "cartao"), acc("velho", "cartao")];
 accounts[2].archived = true;
 const cats: Category[] = [{ id: "uber", name: "Uber", kind: "despesa", icon: "Car", color: "azul", order: 0, limit: null }, { id: "ali", name: "Alimentação", kind: "despesa", icon: "Fork", color: "areia", order: 1, limit: null }];
-const rules: Rule[] = [{ id: "r1", pattern: "RAPIDO REFEICOES", amount: null, name: "RU", categoryId: "ali" }];
+const rules: Rule[] = [{ id: "r1", pattern: "LANCHONETE EXEMPLO", amount: null, name: "RU", categoryId: "ali" }];
 const at = Date.UTC(2026, 11, 16, 2, 30); // 15/12 23:30 em Brasília
 const item = (id: string, title: string, text: string, createdAt = at): InboxItem => ({ id, type: "notificacao", createdAt, title, text });
 
@@ -46,7 +63,7 @@ Deno.test("vira lançamento com nome, categoria, conta certa e data de Brasília
   assertEquals(r.status, "lancar");
   const t = r.tx!;
   assertEquals([t.id, t.accountId, t.amount, t.kind, t.name, t.categoryId, t.date, t.source, t.status], ["ntf_1", "cartao", -1793, "despesa", "Uber", "uber", "2026-12-15", "notificacao", "ok"]);
-  const ru = notificationTx(item("ntf_2", "x", "Compra de R$ 3,50 APROVADA em RAPIDO REFEICOES no débito."), { accounts, rules, categories: cats, txs: [] }).tx!;
+  const ru = notificationTx(item("ntf_2", "x", "Compra de R$ 3,50 APROVADA em LANCHONETE EXEMPLO no débito."), { accounts, rules, categories: cats, txs: [] }).tx!;
   assertEquals([ru.accountId, ru.name, ru.categoryId], ["conta", "RU", "ali"]);
 });
 

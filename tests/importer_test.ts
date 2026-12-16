@@ -186,8 +186,8 @@ Deno.test("compra igual em outra fatura, a 3 dias, é outra compra", () => {
 
 Deno.test("conta (cada linha tem identificador do banco): Pix igual em dias vizinhos são dois Pix", () => {
   const head = "Data,Valor,Identificador,Descrição\n";
-  const nov = keep(toDrafts(parseStatement("x.csv", head + "30/11/2026,-4.50,p1,Pix Marcela\n").rows, conta, [], ctx));
-  const r = toDrafts(parseStatement("x.csv", head + "01/12/2026,-4.50,p2,Pix Marcela\n").rows, conta, nov, ctx);
+  const nov = keep(toDrafts(parseStatement("x.csv", head + "30/11/2026,-4.50,p1,Pix Fulana\n").rows, conta, [], ctx));
+  const r = toDrafts(parseStatement("x.csv", head + "01/12/2026,-4.50,p2,Pix Fulana\n").rows, conta, nov, ctx);
   assertEquals(keep(r).length, 1);
 });
 

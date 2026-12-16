@@ -15,7 +15,12 @@ const MONEY = /R\$\s*(\d{1,3}(?:\.\d{3})+,\d{2}|\d+,\d{2})/;
 const IGNORE = /RENDEU|RENDIMENTO|LIMITE|RECUSAD|NEGAD|NAO (FOI )?APROVAD|NAO AUTORIZAD|NAO CONCLUID|CODIGO|SENHA|CASHBACK/;
 // mexe em dinheiro de um jeito que eu não lanço sozinho (fatura, caixinha, investimento, estorno, boleto): você revisa
 const REVIEW = /FATURA|ESTORN|AGENDAD|BOLETO|CAIXINHA|GUARDO|GUARDAD|RESGAT|APLICAC|INVESTI|CRIPTO|BITCOIN|BDR|DEVOLV/;
-const END = /\s*(?:[.!;]|,|\s(?:PARA O CARTAO|NO CARTAO|COM O CARTAO|COM SEU CARTAO|NO CREDITO|NO DEBITO|VIA|FOI|ESTA|ESTÁ|EM\s+\d)\b|$)/;
+// aviso de cotação (alerta de preço do Nubank Cripto, dólar, ações): fala de um ativo que subiu/caiu/atingiu um valor,
+// sem nenhuma ação sua (compra, venda, Pix...). Só informa: não lança nem pede revisão.
+const ASSET = /CRIPTO|BITCOIN|\bBTC\b|ETHEREUM|\bETH\b|SOLANA|\bUSDC\b|\bXRP\b|LITECOIN|CARDANO|DOGECOIN|\bDOLAR\b|\bACOES\b|COTAC|ALERTA DE PRECO|PRECO D[OA]\b/;
+const MOVE = /SUBIU|SUBIRAM|SUBINDO|CAIU|CAIRAM|CAINDO|VALORIZ|DESVALORIZ|\bALTA\b|\bQUEDA\b|COTAD|COTAC|ATINGIU|CHEGOU A|VARIA|VALENDO|\bVALE\b|\d\s?%|ALERTA/;
+const ACTION = /\bCOMPRAS?\b|COMPROU|COMPRAD|\bVENDAS?\b|VENDEU|VENDID|APLIC|RESGAT|INVESTIU|\bPIX\b|TRANSFER|RECEB|PAGAMENTO|PAGOU|DEBITAD|CONCLUID|REALIZAD|EFETUAD/;
+const END =/\s*(?:[.!;]|,|\s(?:PARA O CARTAO|NO CARTAO|COM O CARTAO|COM SEU CARTAO|NO CREDITO|NO DEBITO|VIA|FOI|ESTA|ESTÁ|EM\s+\d)\b|$)/;
 
 function after(n: string, from: number, word: RegExp): string {
   const m = word.exec(n.slice(from));
@@ -31,6 +36,7 @@ export function parseNubank(title: string, text: string): NotifParse | "ignorar"
   const m = MONEY.exec(n);
   if (!m) return "ignorar";
   if (IGNORE.test(n)) return "ignorar";
+  if (ASSET.test(n) && MOVE.test(n) && !ACTION.test(n)) return "ignorar";
   if (REVIEW.test(n)) return null;
   const amount = parseBRL(m[1]);
   if (!amount || amount <= 0) return null;
