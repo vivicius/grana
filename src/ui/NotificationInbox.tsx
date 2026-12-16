@@ -3,9 +3,18 @@
 import { useEffect, useRef } from "react";
 import { useStore } from "../data/store.tsx";
 import { brl } from "../domain/money.ts";
-import { notificationTx } from "../domain/notify.ts";
+import { launchNote, notificationTx } from "../domain/notify.ts";
 import type { Tx } from "../domain/types.ts";
 import { useToast } from "./kit.tsx";
+
+/** O mesmo aviso sem som que o robô manda (mesma "tag": se os dois mandarem, fica um só). */
+async function phoneNotice(tag: string, title: string, body: string, url: string) {
+  if (typeof Notification === "undefined" || Notification.permission !== "granted" || !("serviceWorker" in navigator)) return;
+  const reg = await navigator.serviceWorker.getRegistration().catch(() => undefined);
+  await reg?.showNotification(title, {
+    body, tag, silent: true, icon: "./icons/icon-192.png", badge: "./icons/badge-96.png", data: { url }, lang: "pt-BR",
+  } as NotificationOptions).catch(() => {});
+}
 
 export function NotificationInbox() {
   const s = useStore();
@@ -20,12 +29,23 @@ export function NotificationInbox() {
     for (const it of items) {
       seen.current.add(it.id);
       const r = notificationTx(it, { accounts: s.accounts, rules: s.rules, categories: s.categories, txs });
-      if (r.status === "revisar") continue; // fica em Importar > "Do celular" para você decidir
+      if (r.status === "revisar") {
+        // fica em Importar > "Do celular" para você decidir; avisa uma vez só por aparelho
+        const key = `grana:avisou:${it.id}`;
+        if (!localStorage.getItem(key)) {
+          localStorage.setItem(key, "1");
+          phoneNotice(`ntf_${it.id}`, "Para revisar no Grana", `${it.title ?? ""}: ${it.text ?? ""}`.slice(0, 200), "./#/importar");
+        }
+        continue;
+      }
       if (r.status === "lancar") {
         s.upsert("txs", r.tx);
         txs.push(r.tx);
         added.push(r.tx);
-      }
+        const cat = r.tx.categoryId ? s.categories.find((c) => c.id === r.tx.categoryId)?.name ?? null : null;
+        const n = launchNote(r.tx, s.accById.get(r.tx.accountId)?.name ?? "", cat);
+        phoneNotice(`ntf_${it.id}`, n.title, n.body, "./#/lancamentos");
+      } else localStorage.removeItem(`grana:avisou:${it.id}`);
       s.remove("inbox", it.id);
     }
     if (added.length === 1) {
