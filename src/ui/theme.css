@@ -427,3 +427,9 @@ button.item:hover { background: color-mix(in srgb, var(--bg) 60%, transparent); 
 .pie-detail .list { max-height: 360px; overflow: auto; }
 .pie-detail .btn { justify-self: start; }
 .pie-detail .select.sm { width: auto; min-height: 32px; padding: 4px 30px 4px 10px; font-size: 13px; }
+
+/* campo de valor com conta */
+.money-wrap { display: grid; gap: 6px; }
+.calc-result { font-weight: 800; font-size: 15px; padding-left: 4px; }
+.calc-keys { display: flex; gap: 6px; flex-wrap: wrap; }
+.calc-keys .chip { min-width: 44px; justify-content: center; font-size: 18px; font-weight: 800; }

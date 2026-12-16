@@ -1,7 +1,7 @@
 // Peças da interface usadas em todas as telas.
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { monthLabel, shiftMonth } from "../domain/dates.ts";
-import { brl, parseBRL } from "../domain/money.ts";
+import { brl, evalMoney } from "../domain/money.ts";
 import type { Account, Category } from "../domain/types.ts";
 import type { SyncState } from "../data/repo.ts";
 import { Icon } from "./icons.tsx";
@@ -41,20 +41,43 @@ export function Sheet({ title, onClose, children, wide }: { title: ReactNode; on
   );
 }
 
-/** Campo de dinheiro grande. Guarda o texto; o valor sai em centavos (ou null). */
+/** Campo de dinheiro grande. Guarda o texto; o valor sai em centavos (ou null). Aceita conta: 15,99+2, 3×4,50. */
 export function MoneyInput({ value, onChange, autoFocus, label = "Valor" }: { value: string; onChange: (v: string) => void; autoFocus?: boolean; label?: string }) {
+  const [focus, setFocus] = useState(false);
+  const ref = useRef<HTMLInputElement>(null);
+  const isCalc = /\d\s*[+\-*/x×÷]/.test(value);
+  const result = isCalc ? evalMoney(value) : null;
+  const put = (op: string) => {
+    const v = value.replace(/[+\-*/x×÷]\s*$/, "") + op;
+    onChange(v);
+    requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(v.length, v.length); } });
+  };
+  const finish = () => { if (isCalc && result != null && result > 0) onChange(centsToInput(result)); };
   return (
-    <label className="money-input">
-      <span>R$</span>
-      <input
-        inputMode="decimal" placeholder="0,00" aria-label={label} value={value} autoFocus={autoFocus}
-        onChange={(e) => onChange(e.target.value.replace(/[^\d,.]/g, ""))}
-      />
-    </label>
+    <div className="money-wrap">
+      <label className="money-input">
+        <span>R$</span>
+        <input
+          ref={ref} inputMode="decimal" placeholder="0,00" aria-label={label} value={value} autoFocus={autoFocus}
+          onFocus={() => setFocus(true)} onBlur={() => { setFocus(false); finish(); }}
+          onChange={(e) => onChange(e.target.value.replace(/[^\d,.+\-*/x×÷]/g, "").replace(/x/g, "×"))}
+        />
+      </label>
+      {isCalc && <div className="calc-result" aria-live="polite">{result != null ? `= ${brl(result)}` : "conta incompleta"}</div>}
+      {focus && (
+        <div className="calc-keys" role="group" aria-label="Fazer conta">
+          {([["+", "+"], ["−", "-"], ["×", "×"], ["÷", "/"]] as const).map(([l, op]) => (
+            <button key={l} type="button" className="chip" aria-label={{ "+": "mais", "−": "menos", "×": "vezes", "÷": "dividido" }[l]}
+              onPointerDown={(e) => e.preventDefault()} onClick={() => put(op)}>{l}</button>
+          ))}
+          {isCalc && result != null && result > 0 && <button type="button" className="chip on" onPointerDown={(e) => e.preventDefault()} onClick={finish}>= {brl(result)}</button>}
+        </div>
+      )}
+    </div>
   );
 }
 export const centsOf = (s: string) => {
-  const v = parseBRL(s);
+  const v = evalMoney(s);
   return v && v > 0 ? v : null;
 };
 export const centsToInput = (c: number | null | undefined) => (c ? (Math.abs(c) / 100).toFixed(2).replace(".", ",") : "");

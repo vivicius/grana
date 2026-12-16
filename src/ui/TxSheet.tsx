@@ -1,7 +1,9 @@
 // Folha de lançar/editar: gasto, entrada ou transferência. Parcelar quando for no cartão.
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useStore } from "../data/store.tsx";
 import { suggestPattern } from "../domain/importer.ts";
+import { categoryForName, knownNames } from "../domain/memory.ts";
+import { normalize } from "../domain/text.ts";
 import { brl, splitCents } from "../domain/money.ts";
 import type { Tx } from "../domain/types.ts";
 import { newId } from "../data/store.tsx";
@@ -40,6 +42,24 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
   const [note, setNote] = useState(tx?.note ?? "");
   const [remember, setRemember] = useState(false);
   const [more, setMore] = useState(!!tx?.note);
+  const [catByHand, setCatByHand] = useState(!!(tx?.categoryId ?? preset?.categoryId)); // escolheu a categoria você mesmo
+  const ck = kind === "receita" ? "receita" : "despesa";
+  const names = useMemo(() => knownNames(s.txs, ck), [s.txs, ck]);
+
+  // Digitou um nome: a categoria vem junto (categoria de mesmo nome, ou a da última vez que usou esse nome).
+  function typeName(v: string) {
+    setName(v);
+    if (kind === "transferencia" || catByHand) return;
+    setCat(categoryForName(v, s.txs, s.categories, ck));
+  }
+  // Escolheu a categoria sem nome: o nome vira o da categoria (ex.: Uber).
+  function pickCat(id: string | null) {
+    const prev = s.catById.get(cat ?? "")?.name;
+    setCat(id);
+    setCatByHand(!!id);
+    const c = id ? s.catById.get(id) : null;
+    if (c && (!name.trim() || (prev && normalize(name) === normalize(prev)))) setName(c.name);
+  }
 
   const cents = centsOf(value);
   const account = s.accById.get(acc);
@@ -80,7 +100,7 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
     <Sheet title={editing ? "Editar lançamento" : "Novo lançamento"} onClose={onClose}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
         {(!editing || tx?.kind !== "transferencia") && (
-          <Seg<Kind> value={kind} onChange={(k) => { setKind(k); if (k === "receita" && isCard) setAcc(conta); if (k !== "transferencia") setCat(null); }}
+          <Seg<Kind> value={kind} onChange={(k) => { setKind(k); if (k === "receita" && isCard) setAcc(conta); if (k !== "transferencia") { setCat(null); setCatByHand(false); } }}
             options={editing ? [["despesa", "Gasto"], ["receita", "Entrada"]] : [["despesa", "Gasto"], ["receita", "Entrada"], ["transferencia", "Transferir"]]}
             className={kind === "receita" ? "c-menta" : kind === "despesa" ? "c-salmao" : "c-azul"} />
         )}
@@ -99,11 +119,13 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
           </div>
         )}
         <label className="field"><span>{isTransfer ? "Descrição (opcional)" : "O que foi"}</span>
-          <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={isTransfer ? "Ex.: guardar na caixinha" : "Ex.: Lanche"} />
+          <input className="input" value={name} onChange={(e) => typeName(e.target.value)} placeholder={isTransfer ? "Ex.: guardar na caixinha" : "Ex.: Lanche"}
+            list={isTransfer ? undefined : "nomes-usados"} autoComplete="off" />
+          {!isTransfer && <datalist id="nomes-usados">{names.map((n) => <option key={n} value={n} />)}</datalist>}
         </label>
         {!isTransfer && (
           <div className="field"><span>Categoria</span>
-            <CategoryChips value={cat} onChange={setCat} kind={kind === "receita" ? "receita" : "despesa"} />
+            <CategoryChips value={cat} onChange={pickCat} kind={kind === "receita" ? "receita" : "despesa"} />
           </div>
         )}
         <div className="grid2">

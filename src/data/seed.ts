@@ -12,7 +12,7 @@ export const CATEGORIES: Category[] = [
   cat("delivery", "Delivery", "Moped", "laranja"),
   cat("mercado", "Mercado", "ShoppingCart", "menta"),
   cat("transporte", "Transporte", "Bus", "amarelo"),
-  cat("uber", "Uber e táxi", "Car", "azul"),
+  cat("uber", "Uber", "Car", "azul"),
   cat("bares", "Bares e saídas", "BeerStein", "lilas"),
   cat("lazer", "Lazer", "Popcorn", "rosa"),
   cat("roupas", "Roupas", "TShirt", "areia"),

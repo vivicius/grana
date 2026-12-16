@@ -37,3 +37,30 @@ export function splitCents(total: number, parts: number): number[] {
 }
 
 export const sum = (xs: number[]) => xs.reduce((s, x) => s + x, 0);
+
+/** Valor com conta: "15,99+2", "3x4,50", "100/3". Mesmo formato de número do parseBRL; × e ÷ antes de + e −. */
+export function evalMoney(text: string): number | null {
+  const t = text.replace(/R\$|\s/g, "").replace(/[×xX]/g, "*").replace(/÷/g, "/").replace(/[+\-*/]+$/, "");
+  if (!t) return null;
+  if (!/[+*/]|\d-/.test(t)) return parseBRL(t);
+  const parts = t.split(/([+\-*/])/).filter((x) => x !== "");
+  const terms: number[] = []; // em reais, com sinal
+  let op = "+";
+  let cur: number | null = null; // produto/quociente em andamento
+  let pending: string | null = null;
+  for (const p of parts) {
+    if ("+-*/".includes(p)) { if (pending) return null; pending = p; continue; }
+    const c = parseBRL(p);
+    if (c == null || c < 0) return null;
+    const v = c / 100;
+    if (cur == null) cur = v;
+    else if (pending === "*") cur *= v;
+    else if (pending === "/") { if (v === 0) return null; cur /= v; }
+    else { terms.push(op === "-" ? -cur : cur); op = pending ?? "+"; cur = v; }
+    pending = null;
+  }
+  if (cur == null) return null;
+  terms.push(op === "-" ? -cur : cur);
+  const n = Math.round(terms.reduce((a, b) => a + b, 0) * 100);
+  return Number.isFinite(n) ? n : null;
+}
