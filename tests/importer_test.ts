@@ -190,3 +190,12 @@ Deno.test("conta (cada linha tem identificador do banco): Pix igual em dias vizi
   const r = toDrafts(parseStatement("x.csv", head + "01/12/2026,-4.50,p2,Pix Marcela\n").rows, conta, nov, ctx);
   assertEquals(keep(r).length, 1);
 });
+
+Deno.test("o que veio da notificação do celular não duplica quando a fatura chega", () => {
+  const fromPhone: Tx = {
+    id: "ntf_1765850000", date: "2026-12-15", amount: -1793, accountId: "card", kind: "despesa", categoryId: "uber",
+    name: "Uber", description: "Compra aprovada · Compra de R$ 17,93 APROVADA em UBER *TRIP", status: "ok", source: "notificacao", createdAt: 1,
+  };
+  const { drafts } = toDrafts(cardFile("2026-12-15,Uber *Trip,17.93\n2026-12-15,Padaria,9.00\n"), card, [fromPhone], ctx);
+  assertEquals(drafts.map((d) => [d.duplicate, d.matchId ?? null]), [[true, "ntf_1765850000"], [false, null]]);
+});
