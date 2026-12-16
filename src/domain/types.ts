@@ -151,6 +151,12 @@ export interface Market {
   news?: NewsItem[];
 }
 
+/** Limite do dia: quanto pode gastar e desde quando conta (null = o dia todo). */
+export interface DayLimit {
+  cents: number;
+  from: number | null; // ms: só conta o que foi gasto depois de ligar o limite
+}
+
 export interface Settings {
   theme: "auto" | "light" | "dark";
   fcmTokens?: string[]; // aparelhos que recebem notificação
@@ -162,6 +168,6 @@ export interface Settings {
   notified?: Record<string, number>; // o robô marca o que já avisou (não repete)
   seededAt?: number;
   notifKey?: string;
-  dayLimits?: Record<string, number>; // limite do dia (data -> centavos), em Mais › Limite do dia
+  dayLimits?: Record<string, number | DayLimit>; // limite do dia (data -> limite), em Mais › Limite do dia; número = formato antigo (o dia todo)
   homeShortcuts?: boolean; // mostra "Lançar rápido" no Início (Ajustes › Atalhos) // chave do celular: deixa o MacroDroid pôr notificações na caixa de entrada (e nada mais)
 }

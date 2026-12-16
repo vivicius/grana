@@ -1,14 +1,24 @@
 // Limite do dia: quanto ele pode gastar num dia (sair, por exemplo), somando tudo, de qualquer categoria e conta.
 import { brl } from "./money.ts";
-import type { Tx } from "./types.ts";
+import type { DayLimit, Tx } from "./types.ts";
 
 export const DAY_LIMIT_TAG = "limite-dia"; // a notificação do limite é uma só e vai sendo trocada
 
-/** Quanto saiu no dia (centavos, positivo). Não conta transferência, conta paga, débito automático e rendimento. */
-export function daySpent(txs: Tx[], date: string): number {
+/** Limite guardado de um dia. Os antigos eram só o número (valiam para o dia todo). */
+export function dayLimitOf(limits: Record<string, number | DayLimit> | undefined, date: string): DayLimit | null {
+  const v = limits?.[date];
+  if (v == null) return null;
+  const l = typeof v === "number" ? { cents: v, from: null } : v;
+  return l.cents > 0 ? l : null;
+}
+
+/** Quanto saiu no dia (centavos, positivo). Não conta transferência, conta paga, débito automático e rendimento.
+ *  Com `from` (hora em que o limite foi ligado), só conta o que foi gasto dali em diante. */
+export function daySpent(txs: Tx[], date: string, from: number | null = null): number {
   let sum = 0;
   for (const t of txs) {
     if (t.date !== date || t.kind !== "despesa" || t.status !== "ok") continue;
+    if (from != null && t.createdAt < from) continue;
     if (t.source === "robo" || t.source === "conta") continue;
     sum -= t.amount;
   }
@@ -36,11 +46,17 @@ export function dayLimitNote(spent: number, limit: number): { title: string; bod
   return { title, body: `${progressBar(pct)} ${pct}%\n${brl(spent)} de ${brl(limit)} · ${tail}` };
 }
 
-/** Guarda o limite de um dia (ou tira, com null) e esquece os de mais de 30 dias. */
-export function setDayLimit(prev: Record<string, number> | undefined, date: string, cents: number | null, today: string): Record<string, number> {
+/** Guarda o limite de um dia (ou tira, com null) e esquece os de mais de 30 dias.
+ *  `from`: hora (ms) a partir da qual conta; null = o dia todo. */
+export function setDayLimit(
+  prev: Record<string, number | DayLimit> | undefined, date: string, cents: number | null, today: string, from: number | null = null,
+): Record<string, DayLimit> {
   const cut = new Date(Date.parse(`${today}T12:00:00Z`) - 30 * 86400000).toISOString().slice(0, 10);
-  const out: Record<string, number> = {};
-  for (const [d, v] of Object.entries(prev ?? {})) if (d >= cut && d !== date) out[d] = v;
-  if (cents && cents > 0) out[date] = cents;
+  const out: Record<string, DayLimit> = {};
+  for (const d of Object.keys(prev ?? {})) {
+    const l = dayLimitOf(prev, d);
+    if (l && d >= cut && d !== date) out[d] = l;
+  }
+  if (cents && cents > 0) out[date] = { cents, from };
   return out;
 }

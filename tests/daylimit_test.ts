@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { daySpent, dayLimitNote, progressBar, setDayLimit } from "../src/domain/daylimit.ts";
+import { daySpent, dayLimitNote, dayLimitOf, progressBar, setDayLimit } from "../src/domain/daylimit.ts";
 import type { Tx } from "../src/domain/types.ts";
 
 const tx = (p: Partial<Tx>): Tx => ({ id: Math.random().toString(), date: "2026-12-16", amount: -1000, accountId: "c", kind: "despesa", categoryId: null, description: "", name: "x", status: "ok", source: "manual", createdAt: 1, ...p });
@@ -25,6 +25,16 @@ Deno.test("barra e texto da notificação", () => {
 
 Deno.test("guardar limite: troca, tira e esquece os velhos", () => {
   const prev = { "2026-10-01": 5000, "2026-12-10": 8000, "2026-12-16": 10000 };
-  assertEquals(setDayLimit(prev, "2026-12-16", 15000, "2026-12-16"), { "2026-12-10": 8000, "2026-12-16": 15000 });
-  assertEquals(setDayLimit(prev, "2026-12-16", null, "2026-12-16"), { "2026-12-10": 8000 });
+  assertEquals(setDayLimit(prev, "2026-12-16", 15000, "2026-12-16"), { "2026-12-10": { cents: 8000, from: null }, "2026-12-16": { cents: 15000, from: null } });
+  assertEquals(setDayLimit(prev, "2026-12-16", null, "2026-12-16"), { "2026-12-10": { cents: 8000, from: null } });
+  assertEquals(setDayLimit(prev, "2026-12-16", 5000, "2026-12-16", 1234)["2026-12-16"], { cents: 5000, from: 1234 });
+});
+
+Deno.test("limite desde agora: o que foi gasto antes de ligar fica de fora", () => {
+  const txs = [tx({ amount: -4000, createdAt: 100 }), tx({ amount: -1500, createdAt: 500 }), tx({ amount: -300, createdAt: 900 })];
+  assertEquals(daySpent(txs, "2026-12-16"), 5800); // o dia todo
+  assertEquals(daySpent(txs, "2026-12-16", 500), 1800); // desde a hora em que ligou
+  assertEquals(dayLimitOf({ "2026-12-16": 9000 }, "2026-12-16"), { cents: 9000, from: null }); // formato antigo = o dia todo
+  assertEquals(dayLimitOf({ "2026-12-16": { cents: 9000, from: 500 } }, "2026-12-16"), { cents: 9000, from: 500 });
+  assertEquals(dayLimitOf({}, "2026-12-16"), null);
 });

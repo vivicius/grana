@@ -96,4 +96,7 @@ Deno.test("robô: lança, tira da caixa, avisa sem som e manda a barra do limite
   ]);
   assertEquals(p.notes.find((n) => n.tag === "limite-dia")!.body, "▰▰▱▱▱▱▱▱▱▱ 18%\nR$ 17,93 de R$ 100,00 · sobra R$ 82,07");
   assertEquals(p.notes.find((n) => n.key === "ok_ntf_10")!.body, "cartao · Uber");
+  // limite ligado depois da compra: a barra não conta ela e nem manda aviso
+  const later = planPhone({ accounts, txs: [], rules, categories: cats, inbox, settings: { theme: "auto", dayLimits: { [today]: { cents: 10000, from: 9e15 } } } }, today);
+  assertEquals(later.notes.some((n) => n.tag === "limite-dia"), false);
 });

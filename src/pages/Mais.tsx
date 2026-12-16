@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useStore } from "../data/store.tsx";
-import { daySpent } from "../domain/daylimit.ts";
+import { daySpent, dayLimitOf } from "../domain/daylimit.ts";
 import { brl } from "../domain/money.ts";
 import { DayLimitSheet } from "../ui/DayLimit.tsx";
 import { NAV } from "../ui/Shell.tsx";
@@ -13,12 +13,12 @@ const COLORS: Record<string, string> = {
 export default function Mais() {
   const s = useStore();
   const [limit, setLimit] = useState(false);
-  const today = s.settings.dayLimits?.[s.today];
+  const today = dayLimitOf(s.settings.dayLimits, s.today);
   return (
     <div className="menu-grid">
       <button className="c-menta menu-wide" onClick={() => setLimit(true)}>
         <Icon name="Target" size={26} />
-        {today ? <span>Limite de hoje<small>{brl(daySpent(s.txs, s.today))} de {brl(today)} · mudar</small></span> : <span>Definir limite para o dia<small>quanto posso gastar hoje (ou outro dia)</small></span>}
+        {today ? <span>Limite de hoje<small>{brl(daySpent(s.txs, s.today, today.from))} de {brl(today.cents)} · mudar</small></span> : <span>Definir limite para o dia<small>quanto posso gastar hoje (ou outro dia)</small></span>}
       </button>
       {limit && <DayLimitSheet onClose={() => setLimit(false)} />}
       {NAV.filter(([k]) => COLORS[k]).map(([k, icon, label]) => (
