@@ -33,7 +33,7 @@ deno task icons    # refaz os ícones
 
 1. **Firebase** (console.firebase.google.com): criar o projeto (sem Analytics).
    - *Firestore Database* › criar em modo produção, local `southamerica-east1` (São Paulo).
-   - *Authentication* › ativar **Google** e **E-mail/senha**. Em *Configurações* › *Domínios autorizados*, adicionar `vivicius.github.io`. Em *Ações do usuário*, desligar a criação de contas por outras pessoas (se aparecer).
+   - *Authentication* › ativar **Google** e **E-mail/senha**. Em *Configurações* › *Domínios autorizados*, `grana-bdd9a.web.app` já vem liberado. Em *Ações do usuário*, desligar *Ativar criação* e *Ativar exclusão* (feito em 16/12/2026: ninguém novo cria conta).
    - *Configurações do projeto* › *Seus apps* › Web: copiar a configuração para `src/data/firebase-config.ts`.
    - *Cloud Messaging* › *Certificados push da Web* › gerar par de chaves: copiar para `vapidKey` no mesmo arquivo.
 2. **Seu UID:** abra o app, entre com o Google, vá em Ajustes › Geral e copie o UID. Ali mesmo use **Importar arquivo** com `C:\Financas-segredos\grana-inicio.json`.
@@ -42,7 +42,7 @@ deno task icons    # refaz os ícones
    { "apiKey": "...", "projectId": "...", "ownerUid": "<seu UID>", "email": "carteiro@grana.invalid", "password": "..." }
    ```
 4. **Regras:** cole `firebase/firestore.rules` em *Firestore* › *Regras*, troque os dois UIDs e publique. **Não** salve os UIDs no repositório.
-5. **Chave da API (opcional, recomendado):** no Google Cloud Console › *Credenciais*, restrinja a chave do navegador aos sites `https://vivicius.github.io/*` e `http://127.0.0.1:5173/*`.
+5. **Chave da API (opcional, recomendado):** no Google Cloud Console › *Credenciais*, restrinja a chave do navegador aos sites `https://grana-bdd9a.web.app/*` e `https://grana-bdd9a.firebaseapp.com/*` (feito em 16/12/2026; `https://vivicius.github.io/*` fica só durante a mudança de endereço).
 6. **GitHub:** repositório `vivicius/grana` público, com Pages ligado em *Settings* › *Pages* › *GitHub Actions*. Em *Settings* › *Secrets and variables* › *Actions*:
    - `OWNER_UID`: seu UID.
    - **Não há chave do Google guardada no GitHub.** O robô entra pela *federação de identidade*: a cada execução o
@@ -51,7 +51,7 @@ deno task icons    # refaz os ícones
      Configuração (Cloud Shell): pool `github`, provedor `grana` com condição no id do repositório e do dono, e o papel
      *Workload Identity User* da `grana-robo` liberado só para `attribute.repository/vivicius/grana`.
    - `BRAPI_TOKEN` (opcional): chave grátis de brapi.dev, para cotações de BDRs que o Yahoo não tem. Sem ela, atualize o valor à mão.
-7. **Celular:** abra `https://vivicius.github.io/grana/` no Chrome do Android › menu › *Instalar app*. Depois Ajustes › Geral › *Ligar notificações neste aparelho*.
+7. **Celular:** abra `https://grana-bdd9a.web.app` no Chrome do Android › menu › *Instalar app*. Depois Ajustes › Geral › *Ligar notificações neste aparelho*.
 
 ## Robô (GitHub Actions, `.github/workflows/robo.yml`)
 
@@ -70,3 +70,10 @@ Tarefa agendada no app do Claude: **Grana: contas e extratos do Gmail**. Ela seg
 - `src/data/`: Firestore com sincronização por diferença (só baixa o que mudou), modo local, backup.
 - `src/ui/`, `src/pages/`: telas (estilo Zine, claro e escuro, ícones Phosphor).
 - `robot/`: o robô do GitHub. `claude-task/`: a entrega do Gmail. `firebase/`: regras do banco.
+
+## Endereço próprio (Firebase Hosting)
+
+Desde 16/12/2026 o Grana mora em **https://grana-bdd9a.web.app**: endereço só dele (antes dividia `vivicius.github.io` com outros sites) e com cabeçalhos de segurança que o GitHub Pages não permite (não abre dentro de outro site, política de conteúdo no servidor).
+
+- Cada `git push` publica nos dois lugares (`.github/workflows/pages.yml`). O Hosting é publicado por `deploy/hosting.ts`, com o mesmo acesso sem chave do robô (conta `grana-robo`, papel *Administrador do Firebase Hosting*). Liga e desliga pela variável do repositório `FIREBASE_HOSTING` = `on`.
+- A cópia antiga (`vivicius.github.io/grana`) mostra um aviso com "Já mudei: apagar daqui", que apaga deste aparelho tudo o que o Grana guardava no endereço antigo.

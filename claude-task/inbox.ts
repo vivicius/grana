@@ -14,7 +14,7 @@ const CFG_PATH = Deno.env.get("GRANA_CARTEIRO") ?? "C:/Financas-segredos/carteir
 const file = Deno.args[0];
 if (!file) throw new Error("Uso: inbox.ts itens.json");
 const cfg: Cfg = JSON.parse(await Deno.readTextFile(CFG_PATH));
-const site = cfg.site ?? "https://vivicius.github.io/";
+const site = cfg.site ?? "https://grana-bdd9a.web.app/";
 const raw: Record<string, unknown>[] = JSON.parse(await Deno.readTextFile(file));
 if (!Array.isArray(raw)) throw new Error("itens.json tem que ser uma lista");
 
