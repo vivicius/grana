@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Icon } from "../ui/icons.tsx";
+import { MovedBanner } from "../ui/Moved.tsx";
 
 export default function Login({ error, onRetry }: { error?: string | null; onRetry?: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -22,6 +23,7 @@ export default function Login({ error, onRetry }: { error?: string | null; onRet
   return (
     <div className="login">
       <div className="card stack">
+        <MovedBanner />
         <div className="logo"><span className="logo-mark"><Icon name="Coins" size={20} /></span> Grana</div>
         <p style={{ margin: 0 }}>Suas finanças, iguais no celular e no computador.</p>
         {(error || msg) && <div className="banner c-salmao"><Icon name="Warning" /> {error ?? msg}</div>}

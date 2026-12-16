@@ -2,14 +2,12 @@
 // Lá, "Já mudei" apaga deste aparelho tudo o que o Grana guardava no endereço antigo (o endereço é
 // dividido com outros sites seus, então ficar só no novo é mais seguro). Os dados continuam na nuvem.
 import { useState } from "react";
-import { useStore } from "../data/store.tsx";
 import { Icon } from "./icons.tsx";
 
 const NEW_HOME = (import.meta.env.VITE_NEW_HOME as string | undefined) || "";
 const isOld = !!NEW_HOME && location.origin !== new URL(NEW_HOME).origin;
 
 export function MovedBanner() {
-  const s = useStore();
   const [busy, setBusy] = useState(false);
   const [sure, setSure] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -24,10 +22,10 @@ export function MovedBanner() {
       await (await reg?.pushManager.getSubscription())?.unsubscribe().catch(() => false); // para de receber aviso aqui
       for (const k of await caches.keys()) if (k.startsWith("grana")) await caches.delete(k);
       await reg?.unregister();
-      if (s.mode === "firebase") {
-        const { signOutAndForget } = await import("../data/firestore.ts");
-        await signOutAndForget(() => location.replace(NEW_HOME));
-      } else location.replace(NEW_HOME);
+      const { hasFirebase } = await import("../data/firebase-config.ts");
+      const fs = hasFirebase() ? await import("../data/firestore.ts") : null;
+      if (fs?.firebase().auth.currentUser) await fs.signOutAndForget(() => location.replace(NEW_HOME));
+      else location.replace(NEW_HOME);
     } catch (e) {
       setErr((e as Error).message);
       setBusy(false);
