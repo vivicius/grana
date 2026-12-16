@@ -60,3 +60,23 @@ Deno.test("não lança duas vezes: mesma notificação repetida ou já lançado 
   const byHand: Tx = { ...first, id: "m1", source: "manual", createdAt: at - 5 * 60_000 };
   assertEquals(notificationTx({ ...n, id: "ntf_6" }, { accounts, rules, categories: cats, txs: [byHand] }).status, "repetida");
 });
+
+Deno.test("robô: lança, tira da caixa, avisa sem som e manda a barra do limite do dia", async () => {
+  const { planPhone } = await import("../robot/plan.ts");
+  const today = "2026-12-15";
+  const inbox = [
+    item("ntf_10", "Compra aprovada", "Compra de R$ 17,93 APROVADA em UBER *TRIP para o cartão com final 1234."),
+    item("ntf_11", "Fatura paga", "Recebemos o pagamento de R$ 300,00 da sua fatura."),
+    item("ntf_12", "Seu dinheiro rendeu", "Seu dinheiro rendeu R$ 0,93 hoje."),
+  ];
+  const p = planPhone({ accounts, txs: [], rules, categories: cats, inbox, settings: { theme: "auto", dayLimits: { [today]: 10000 } } }, today);
+  assertEquals(p.txs.map((t) => t.id), ["ntf_10"]);
+  assertEquals(p.removes, ["ntf_10", "ntf_12"]); // a fatura fica para revisar
+  assertEquals(p.notes.map((n) => [n.key, n.title, n.silent, n.tag]), [
+    ["ok_ntf_10", "Lançado: Uber R$ 17,93", true, "ntf_ntf_10"],
+    ["rev_ntf_11", "Para revisar no Grana", true, "ntf_ntf_11"],
+    ["limite_ntf_10", "Limite de hoje", true, "limite-dia"],
+  ]);
+  assertEquals(p.notes.find((n) => n.tag === "limite-dia")!.body, "▰▰▱▱▱▱▱▱▱▱ 18%\nR$ 17,93 de R$ 100,00 · sobra R$ 82,07");
+  assertEquals(p.notes.find((n) => n.key === "ok_ntf_10")!.body, "cartao · Uber");
+});

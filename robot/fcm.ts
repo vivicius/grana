@@ -13,7 +13,7 @@ export async function sendAll(project: string, token: string, devices: string[],
         body: JSON.stringify({
           message: {
             token: device,
-            data: { title: n.title, body: n.body, url: n.url, tag: n.tag },
+            data: { title: n.title, body: n.body, url: n.url, tag: n.tag, ...(n.silent ? { silent: "1" } : {}) },
             webpush: { headers: { Urgency: "high", TTL: "86400" } },
           },
         }),

@@ -162,6 +162,10 @@ function Atalhos() {
   };
   return (
     <section className="card">
+      <label className="row small" style={{ marginBottom: 10 }}>
+        <input type="checkbox" checked={!!s.settings.homeShortcuts} onChange={(e) => s.setSettings({ homeShortcuts: e.target.checked })} />
+        Mostrar "Lançar rápido" na tela inicial
+      </label>
       <div className="card-head"><h2>Atalhos da tela inicial</h2><button className="btn sm" onClick={() => setEdit("new")}><Icon name="Plus" size={15} /> Novo</button></div>
       <ul className="list">
         {s.shortcuts.map((sc, i) => (

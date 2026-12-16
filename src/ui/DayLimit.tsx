@@ -1,0 +1,100 @@
+// Limite do dia: definir (Mais), acompanhar (Início) e a notificação com a barra que vai enchendo.
+import { useEffect, useState } from "react";
+import { useStore } from "../data/store.tsx";
+import { addDays, longDay } from "../domain/dates.ts";
+import { DAY_LIMIT_TAG, dayLimitInfo, dayLimitNote, daySpent, setDayLimit } from "../domain/daylimit.ts";
+import { brl } from "../domain/money.ts";
+import { Icon } from "./icons.tsx";
+import { Bar, centsOf, centsToInput, MoneyInput, Seg, Sheet, useToast } from "./kit.tsx";
+
+/** Mostra (ou troca) a notificação do limite, sem som. Só funciona com as notificações do Grana ligadas. */
+async function showLimitNotification(title: string, body: string) {
+  if (typeof Notification === "undefined" || Notification.permission !== "granted" || !("serviceWorker" in navigator)) return;
+  const reg = await navigator.serviceWorker.getRegistration();
+  await reg?.showNotification(title, {
+    body, tag: DAY_LIMIT_TAG, silent: true, icon: "./icons/icon-192.png", badge: "./icons/badge-96.png", data: { url: "./#/inicio" }, lang: "pt-BR",
+  } as NotificationOptions).catch(() => {});
+}
+
+/** Fica de olho nos gastos do dia: quando muda, atualiza a notificação da barra. */
+export function DayLimitWatcher() {
+  const s = useStore();
+  const limit = s.settings.dayLimits?.[s.today];
+  const spent = limit ? daySpent(s.txs, s.today) : 0;
+  useEffect(() => {
+    if (!s.ready || !limit) return;
+    const key = `grana:limite-dia:${s.today}`;
+    const now = `${spent}/${limit}`;
+    if (localStorage.getItem(key) === now) return; // já mostrou este valor (o robô também manda quando a compra vem do celular)
+    localStorage.setItem(key, now);
+    const n = dayLimitNote(spent, limit);
+    showLimitNotification(n.title, n.body);
+  }, [s.ready, s.today, limit, spent]);
+  return null;
+}
+
+/** Cartão do Início (só aparece no dia que tem limite). */
+export function DayLimitCard({ className = "" }: { className?: string }) {
+  const s = useStore();
+  const [edit, setEdit] = useState(false);
+  const limit = s.settings.dayLimits?.[s.today];
+  if (!limit) return null;
+  const spent = daySpent(s.txs, s.today);
+  const { pct, state, left } = dayLimitInfo(spent, limit);
+  return (
+    <section className={`card ${className}`} aria-label="Limite de hoje">
+      <div className="card-head"><h2><Icon name="Target" /> Limite de hoje</h2><button className="card-link" onClick={() => setEdit(true)}>Mudar <Icon name="CaretRight" size={14} /></button></div>
+      <div className="between"><span><b className="big">{brl(spent)}</b> <span className="muted">de {brl(limit)}</span></span><b className={state === "passou" ? "neg" : ""}>{pct}%</b></div>
+      <div style={{ margin: "8px 0 4px" }}><Bar value={spent} max={limit} state={state === "passou" ? "estourou" : state === "perto" ? "alerta" : undefined} color="menta" /></div>
+      <div className="small">{left >= 0 ? <>Ainda pode gastar <b>{brl(left)}</b></> : <>Passou <b className="neg">{brl(-left)}</b> do limite</>}</div>
+      {edit && <DayLimitSheet onClose={() => setEdit(false)} />}
+    </section>
+  );
+}
+
+type When = "hoje" | "amanha" | "outro";
+
+export function DayLimitSheet({ onClose }: { onClose: () => void }) {
+  const s = useStore();
+  const toast = useToast();
+  const tomorrow = addDays(s.today, 1);
+  const [when, setWhen] = useState<When>("hoje");
+  const [other, setOther] = useState(addDays(s.today, 2));
+  const date = when === "hoje" ? s.today : when === "amanha" ? tomorrow : other;
+  const current = s.settings.dayLimits?.[date] ?? null;
+  const [v, setV] = useState(centsToInput(current));
+  useEffect(() => setV(centsToInput(s.settings.dayLimits?.[date] ?? null)), [date]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cents = centsOf(v);
+
+  const save = async () => {
+    if (!cents || cents <= 0) return;
+    s.setSettings({ dayLimits: setDayLimit(s.settings.dayLimits, date, cents, s.today) });
+    // pede para mostrar a barra na área de notificações (se ainda não deixou)
+    if (typeof Notification !== "undefined" && Notification.permission === "default") await Notification.requestPermission().catch(() => {});
+    toast(`Limite de ${brl(cents)} para ${date === s.today ? "hoje" : longDay(date)}`);
+    onClose();
+  };
+  const remove = () => {
+    s.setSettings({ dayLimits: setDayLimit(s.settings.dayLimits, date, null, s.today) });
+    toast("Limite tirado");
+    onClose();
+  };
+
+  return (
+    <Sheet title="Limite do dia" onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <p className="muted small" style={{ margin: 0 }}>Quanto você pode gastar no dia, somando tudo (conta e cartão, qualquer categoria). Conta paga e débito automático não entram. Conforme você gasta, a barra enche e eu aviso quando chegar perto.</p>
+        <Seg value={when} onChange={setWhen} options={[["hoje", "Hoje"], ["amanha", "Amanhã"], ["outro", "Outro dia"]]} />
+        {when === "outro" && (
+          <label className="field"><span>Dia</span><input className="input" type="date" min={s.today} value={other} onChange={(e) => e.target.value && setOther(e.target.value)} /></label>
+        )}
+        <div className="field"><span>Posso gastar até</span><MoneyInput value={v} onChange={setV} autoFocus label="Limite do dia" /></div>
+        {typeof Notification !== "undefined" && Notification.permission === "denied" && (
+          <p className="small neg" style={{ margin: 0 }}>As notificações do Grana estão bloqueadas neste aparelho: a barra aparece só no Início.</p>
+        )}
+        <button type="submit" className="btn primary" disabled={!cents}>Salvar limite</button>
+        {current != null && <button type="button" className="btn ghost" onClick={remove}><Icon name="Trash" size={16} /> Tirar o limite {date === s.today ? "de hoje" : "desse dia"}</button>}
+      </form>
+    </Sheet>
+  );
+}

@@ -5,6 +5,9 @@ import { amountOf, instancesFor, payBillTx, shouldAutoDebit } from "../src/domai
 import { addDays, dayLabel, daysBetween, monthName, monthOf } from "../src/domain/dates.ts";
 import { limitStatus } from "../src/domain/limits.ts";
 import { brl } from "../src/domain/money.ts";
+import { DAY_LIMIT_TAG, daySpent, dayLimitNote } from "../src/domain/daylimit.ts";
+import { launchNote, notificationTx } from "../src/domain/notify.ts";
+import type { InboxItem, Rule } from "../src/domain/types.ts";
 import { businessDaysBetween, dailyYield, yieldId } from "../src/domain/yields.ts";
 
 export interface Data {
@@ -17,7 +20,11 @@ export interface Data {
   market: Market | null;
 }
 export type Write = { col: "txs" | "billInstances"; data: { id: string } & Record<string, unknown> };
-export interface Note { key: string; kind: "bills" | "limits" | "btc"; title: string; body: string; url: string; tag: string; move?: number }
+export interface Note {
+  key: string; kind: "bills" | "limits" | "btc" | "celular"; title: string; body: string; url: string; tag: string; move?: number;
+  silent?: boolean; // sem som nem vibração
+  mark?: boolean; // false = não precisa lembrar que avisou (o item já sai da caixa de entrada)
+}
 
 const MAX_BACKFILL_DAYS = 10; // se o GitHub pular uns dias, o robô repõe os rendimentos que faltaram
 
@@ -122,6 +129,37 @@ export function planDaily(d: Data, today: string, now: number): { writes: Write[
   return { writes, notes };
 }
 
+export interface PhoneData { accounts: Account[]; txs: Tx[]; rules: Rule[]; categories: Category[]; inbox: InboxItem[]; settings: Settings | null }
+
+/** Notificações do Nubank que o celular mandou: vira lançamento, sai da caixa de entrada e avisa sem som. */
+export function planPhone(d: PhoneData, today: string): { txs: Tx[]; removes: string[]; notes: Note[] } {
+  let txs = d.txs;
+  const out: Tx[] = [];
+  const removes: string[] = [];
+  const notes: Note[] = [];
+  const items = d.inbox.filter((i) => i.type === "notificacao").sort((a, b) => a.createdAt - b.createdAt);
+  for (const it of items) {
+    const r = notificationTx(it, { accounts: d.accounts, rules: d.rules, categories: d.categories, txs });
+    if (r.status === "revisar") {
+      notes.push({ key: `rev_${it.id}`, kind: "celular", silent: true, tag: `ntf_${it.id}`, url: "./#/importar", title: "Para revisar no Grana", body: `${it.title ?? ""}: ${it.text ?? ""}`.slice(0, 200) });
+      continue;
+    }
+    removes.push(it.id);
+    if (r.status !== "lancar") continue;
+    out.push(r.tx);
+    txs = [...txs, r.tx];
+    const acc = d.accounts.find((a) => a.id === r.tx.accountId)?.name ?? "";
+    const cat = d.categories.find((c) => c.id === r.tx.categoryId)?.name ?? null;
+    notes.push({ key: `ok_${it.id}`, kind: "celular", silent: true, mark: false, tag: `ntf_${it.id}`, url: "./#/lancamentos", ...launchNote(r.tx, acc, cat) });
+  }
+  const limit = d.settings?.dayLimits?.[today];
+  const last = out.filter((t) => t.date === today && t.kind === "despesa").pop();
+  if (limit && last) {
+    notes.push({ key: `limite_${last.id}`, kind: "celular", silent: true, mark: false, tag: DAY_LIMIT_TAG, url: "./#/inicio", ...dayLimitNote(daySpent(txs, today), limit) });
+  }
+  return { txs: out, removes, notes };
+}
+
 export function planMarketNotes(market: Market, today: string): Note[] {
   const ch = market.btc?.ch24;
   if (ch == null) return [];
@@ -139,6 +177,7 @@ export function pickNotes(notes: Note[], settings: Settings | null): Note[] {
   const done = settings?.notified ?? {};
   return notes.filter((x) => {
     if (done[x.key]) return false;
+    if (x.kind === "celular") return true;
     if (x.kind === "bills") return n.bills;
     if (x.kind === "limits") return n.limits;
     return n.btcMovePct != null && (x.move ?? 0) >= n.btcMovePct;

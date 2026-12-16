@@ -12,6 +12,7 @@ import { Icon } from "../ui/icons.tsx";
 import { Bar, CatDot, Money, useToast } from "../ui/kit.tsx";
 import { type MoveRequest, MoveSheet } from "../ui/MoveSheet.tsx";
 import { BillRow } from "../ui/parts.tsx";
+import { DayLimitCard } from "../ui/DayLimit.tsx";
 import { go, useUi } from "../ui/Shell.tsx";
 
 export default function Inicio() {
@@ -58,25 +59,9 @@ export default function Inicio() {
     toast(`${sc.label}: ${brl(sc.amount)} lançado`, () => s.removeIds("txs", ids));
   };
 
-  return (
-    <div className="stack">
-      <div className="between desk-only">
-        <div><h1>E aí, Vini</h1><div className="muted">{longDay(s.today)}</div></div>
-      </div>
-      <div className="mobile-only muted small" style={{ marginTop: -8 }}>{longDay(s.today)}</div>
-      {s.ready && s.accounts.length === 0 && (
-        <button className="banner c-amarelo" style={{ textAlign: "left" }} onClick={() => go("ajustes", "geral")}>
-          <Icon name="UploadSimple" /> <span><b>Comece por aqui.</b> Importe o seu arquivo inicial (grana-inicio.json) em Ajustes › Geral, ou crie suas contas em Ajustes.</span>
-        </button>
-      )}
-
-      {(boletos > 0 || extratos > 0) && (
-        <button className="banner c-azul" style={{ textAlign: "left" }} onClick={() => go(boletos ? "contas" : "importar")}>
-          <Icon name="Sparkle" /> <span className="grow">O Claude achou no seu e-mail: {[boletos && `${boletos} conta${boletos > 1 ? "s" : ""}`, extratos && `${extratos} extrato${extratos > 1 ? "s" : ""}`].filter(Boolean).join(" e ")}</span> <Icon name="CaretRight" size={16} />
-        </button>
-      )}
-
-      <div className="dash">
+  // "Lançar rápido" saiu do Início; volta em Ajustes › Atalhos
+  const showSc = !!s.settings.homeShortcuts;
+  const hero = (
         <section className="card block c-amarelo s7 o-hero" aria-label="Saldo">
           <p className="kicker">Saldo na conta</p>
           <div className="huge"><Money cents={saldo} /></div>
@@ -102,7 +87,8 @@ export default function Inicio() {
             Tudo: <b><Money cents={s.totals.assets} /></b>{s.totals.cardDebt > 0 && <> · tirando o cartão <b><Money cents={s.totals.net} /></b></>}
           </div>
         </section>
-
+  );
+  const atalhos = (
         <section className="s5 stack-sm o-atalhos" aria-label="Atalhos">
           <div className="between"><h2>Lançar rápido</h2><a className="card-link desk-only" href="#/ajustes/atalhos">Editar</a></div>
           <div className="quick">
@@ -116,57 +102,31 @@ export default function Inicio() {
             <button className="add" onClick={() => openTx()}><Icon name="Plus" size={24} /><span className="t">Outro</span><span className="v">gasto</span></button>
           </div>
         </section>
+  );
 
+  return (
+    <div className="stack">
+      <div className="between desk-only">
+        <div><h1>E aí, Vini</h1><div className="muted">{longDay(s.today)}</div></div>
+      </div>
+      <div className="mobile-only muted small" style={{ marginTop: -8 }}>{longDay(s.today)}</div>
+      {s.ready && s.accounts.length === 0 && (
+        <button className="banner c-amarelo" style={{ textAlign: "left" }} onClick={() => go("ajustes", "geral")}>
+          <Icon name="UploadSimple" /> <span><b>Comece por aqui.</b> Importe o seu arquivo inicial (grana-inicio.json) em Ajustes › Geral, ou crie suas contas em Ajustes.</span>
+        </button>
+      )}
 
+      {(boletos > 0 || extratos > 0) && (
+        <button className="banner c-azul" style={{ textAlign: "left" }} onClick={() => go(boletos ? "contas" : "importar")}>
+          <Icon name="Sparkle" /> <span className="grow">O Claude achou no seu e-mail: {[boletos && `${boletos} conta${boletos > 1 ? "s" : ""}`, extratos && `${extratos} extrato${extratos > 1 ? "s" : ""}`].filter(Boolean).join(" e ")}</span> <Icon name="CaretRight" size={16} />
+        </button>
+      )}
 
-
-
-        <div className="dash-col s5">
-          <section className="card o-fatura" aria-label="Fatura do cartão">
-            <div className="card-head"><h2>Fatura aberta</h2><a className="card-link" href="#/cartao">Ver <Icon name="CaretRight" size={14} /></a></div>
-            {open ? (
-              <>
-                <div className="big"><Money cents={open.total} /></div>
-                <div className="muted small">fecha {dayLabel(open.closing)} · vence {dayLabel(open.due)}</div>
-                {card?.limit ? <div style={{ marginTop: 10 }}><Bar value={Math.max(0, -s.balance(card.id))} max={card.limit} /><div className="muted tiny" style={{ marginTop: 4 }}>limite {brl(card.limit)}</div></div> : null}
-              </>
-            ) : <p className="muted">Sem cartão cadastrado.</p>}
-            {unpaid.map((i) => (
-              <div key={i.month} className="banner c-salmao" style={{ marginTop: 10 }}>
-                <span className="grow">Fatura que venceu {dayLabel(i.due)}: falta <b>{brl(i.remaining)}</b></span>
-                <a className="btn sm" href={`#/cartao/${i.month}`}>Pagar</a>
-              </div>
-            ))}
-          </section>
-          <section className="card o-contas" aria-label="Contas do mês">
-            <div className="card-head"><h2>Contas do mês</h2><a className="card-link" href="#/contas">{billsLeft ? `${billsLeft} faltando` : "tudo pago"} <Icon name="CaretRight" size={14} /></a></div>
-            {bills.length ? (
-              <>
-                <div className="small">
-                  {billsLeft ? <>Falta pagar <b>{brl(billsOpen.total)}</b> <span className="muted">de {brl(billsTotal.total)}{billsOpen.unknown ? ` · ${billsOpen.unknown} sem valor` : ""}</span></> : <b>Tudo pago</b>}
-                </div>
-                <div style={{ margin: "6px 0 4px" }}><Bar value={billsTotal.total - billsOpen.total} max={billsTotal.total || 1} color="menta" /></div>
-                <ul className="list">{bills.slice(0, 6).map((b) => <BillRow key={b.id} inst={b} />)}</ul>
-              </>
-            ) : <p className="muted">Nenhuma conta fixa.</p>}
-          </section>
-          <section className="card o-btc" aria-label="Bitcoin">
-            <div className="card-head"><h2>Bitcoin</h2><a className="card-link" href="#/mercado">Mercado <Icon name="CaretRight" size={14} /></a></div>
-            {s.btc ? (
-              <>
-                <div className="row">
-                  <span className="cat-dot lg c-laranja"><Icon name="CurrencyBtc" size={22} /></span>
-                  <div className="grow">
-                    <div className="big">{usd(s.btc.usd)}</div>
-                    <div className="small"><span className={s.btc.ch24 >= 0 ? "pos strong" : "neg strong"}>{s.btc.ch24 >= 0 ? "▲" : "▼"} {Math.abs(s.btc.ch24).toFixed(1).replace(".", ",")}%</span> <span className="muted">em 24h{s.btc.brl ? ` · ${brl(Math.round(s.btc.brl * 100))}` : ""}</span></div>
-                  </div>
-                </div>
-                {btcAcc && <div className="between small" style={{ marginTop: 10 }}><span className="muted">O seu vale</span><b><Money cents={btcValue} /></b></div>}
-              </>
-            ) : <p className="muted small">Buscando a cotação…</p>}
-          </section>
-        </div>
+      <div className="dash">
+        {showSc && hero}
+        {showSc && atalhos}
         <div className="dash-col s7">
+          {!showSc && hero}
           <section className="card o-mes" aria-label="Gastos por categoria">
             <div className="card-head"><h2>Para onde foi o dinheiro</h2></div>
             <SpendingPie />
@@ -194,6 +154,52 @@ export default function Inicio() {
               extra={(i) => <div className="between" style={{ borderTop: "1.5px dashed var(--hair-c)", marginTop: 4, paddingTop: 4 }}><span>Sobrou</span><b className={sums[i].net >= 0 ? "pos" : "neg"}>{brl(sums[i].net)}</b></div>}
             />
             <p className="muted tiny" style={{ margin: "6px 0 0" }}>Gastos do cartão contam no mês em que a fatura vence. * = mês que vem (fatura já lançada).</p>
+          </section>
+        </div>
+        <div className="dash-col s5">
+          <DayLimitCard className="o-limite" />
+          <section className="card o-fatura" aria-label="Fatura do cartão">
+            <div className="card-head"><h2>Fatura aberta</h2><a className="card-link" href="#/cartao">Ver <Icon name="CaretRight" size={14} /></a></div>
+            {open ? (
+              <>
+                <div className="big"><Money cents={open.total} /></div>
+                <div className="muted small">fecha {dayLabel(open.closing)} · vence {dayLabel(open.due)}</div>
+                {card?.limit ? <div style={{ marginTop: 10 }}><Bar value={Math.max(0, -s.balance(card.id))} max={card.limit} /><div className="muted tiny" style={{ marginTop: 4 }}>limite {brl(card.limit)}</div></div> : null}
+              </>
+            ) : <p className="muted">Sem cartão cadastrado.</p>}
+            {unpaid.map((i) => (
+              <div key={i.month} className="banner c-salmao" style={{ marginTop: 10 }}>
+                <span className="grow">Fatura que venceu {dayLabel(i.due)}: falta <b>{brl(i.remaining)}</b></span>
+                <a className="btn sm" href={`#/cartao/${i.month}`}>Pagar</a>
+              </div>
+            ))}
+          </section>
+          <section className="card o-btc" aria-label="Bitcoin">
+            <div className="card-head"><h2>Bitcoin</h2><a className="card-link" href="#/mercado">Mercado <Icon name="CaretRight" size={14} /></a></div>
+            {s.btc ? (
+              <>
+                <div className="row">
+                  <span className="cat-dot lg c-laranja"><Icon name="CurrencyBtc" size={22} /></span>
+                  <div className="grow">
+                    <div className="big">{usd(s.btc.usd)}</div>
+                    <div className="small"><span className={s.btc.ch24 >= 0 ? "pos strong" : "neg strong"}>{s.btc.ch24 >= 0 ? "▲" : "▼"} {Math.abs(s.btc.ch24).toFixed(1).replace(".", ",")}%</span> <span className="muted">em 24h{s.btc.brl ? ` · ${brl(Math.round(s.btc.brl * 100))}` : ""}</span></div>
+                  </div>
+                </div>
+                {btcAcc && <div className="between small" style={{ marginTop: 10 }}><span className="muted">O seu vale</span><b><Money cents={btcValue} /></b></div>}
+              </>
+            ) : <p className="muted small">Buscando a cotação…</p>}
+          </section>
+          <section className="card o-contas" aria-label="Contas do mês">
+            <div className="card-head"><h2>Contas do mês</h2><a className="card-link" href="#/contas">{billsLeft ? `${billsLeft} faltando` : "tudo pago"} <Icon name="CaretRight" size={14} /></a></div>
+            {bills.length ? (
+              <>
+                <div className="small">
+                  {billsLeft ? <>Falta pagar <b>{brl(billsOpen.total)}</b> <span className="muted">de {brl(billsTotal.total)}{billsOpen.unknown ? ` · ${billsOpen.unknown} sem valor` : ""}</span></> : <b>Tudo pago</b>}
+                </div>
+                <div style={{ margin: "6px 0 4px" }}><Bar value={billsTotal.total - billsOpen.total} max={billsTotal.total || 1} color="menta" /></div>
+                <ul className="list">{bills.slice(0, 6).map((b) => <BillRow key={b.id} inst={b} />)}</ul>
+              </>
+            ) : <p className="muted">Nenhuma conta fixa.</p>}
           </section>
         </div>
       </div>

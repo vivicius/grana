@@ -341,7 +341,9 @@ button.item:hover { background: color-mix(in srgb, var(--bg) 60%, transparent); 
 
 /* mais (menu do celular) */
 .menu-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-.menu-grid a { display: flex; flex-direction: column; gap: 8px; padding: 14px; text-decoration: none; border: var(--border); border-radius: 14px; background: var(--block, var(--card)); color: var(--block-ink); box-shadow: var(--shadow-sm); font-weight: 800; }
+.menu-grid a, .menu-grid .menu-wide { display: flex; flex-direction: column; gap: 8px; padding: 14px; text-decoration: none; border: var(--border); border-radius: 14px; background: var(--block, var(--card)); color: var(--block-ink); box-shadow: var(--shadow-sm); font-weight: 800; }
+.menu-grid .menu-wide { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 12px; text-align: left; font: inherit; font-weight: 800; cursor: pointer; }
+.menu-grid .menu-wide small { display: block; font-weight: 600; font-size: 12.5px; opacity: .8; margin-top: 2px; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
@@ -370,10 +372,10 @@ button.item:hover { background: color-mix(in srgb, var(--bg) 60%, transparent); 
 .pocket.on { background: var(--block); color: var(--block-ink); box-shadow: var(--shadow-sm); }
 .pocket.on .v { color: var(--block-ink); }
 
-/* celular: saldo, fatura e contas do mês primeiro */
+/* celular: saldo, limite do dia, fatura, pizza, Bitcoin; contas do mês lá embaixo */
 @media (max-width: 899px) {
-  .dash .o-hero { order: 0; } .dash .o-fatura { order: 1; } .dash .o-contas { order: 2; } .dash .o-atalhos { order: 3; }
-  .dash .o-btc { order: 4; } .dash .o-mes { order: 5; } .dash .o-chart { order: 6; }
+  .dash .o-hero { order: 0; } .dash .o-limite { order: 1; } .dash .o-atalhos { order: 2; } .dash .o-fatura { order: 3; }
+  .dash .o-mes { order: 4; } .dash .o-btc { order: 5; } .dash .o-chart { order: 6; } .dash .o-contas { order: 7; }
 }
 .split.sub { grid-template-columns: repeat(3, 1fr); }
 .split.sub:has(> div:nth-child(4)) { grid-template-columns: repeat(2, 1fr); }
@@ -429,7 +431,7 @@ button.item:hover { background: color-mix(in srgb, var(--bg) 60%, transparent); 
 .pie-detail h3 { margin: 0; font-size: 15px; }
 .pie-detail .list { max-height: 360px; overflow: auto; }
 .pie-detail .btn { justify-self: start; }
-.pie-detail .select.sm { width: auto; min-height: 32px; padding: 4px 30px 4px 10px; font-size: 13px; }
+.order-select .select.sm, .filter-row .select.sm, .pie-detail .select.sm { width: auto; min-height: 32px; padding: 4px 30px 4px 10px; font-size: 13px; }
 
 /* campo de valor com conta */
 .money-wrap { display: grid; gap: 6px; }
@@ -442,3 +444,15 @@ button.item:hover { background: color-mix(in srgb, var(--bg) 60%, transparent); 
 .card:has(> .fold-head[aria-expanded="false"]) > .fold-head { margin-bottom: 0; }
 .fold-caret { transition: transform .15s ease; }
 .fold-caret.open { transform: rotate(180deg); }
+
+/* Lançamentos: busca escondida na lupa, filtros visíveis, Entrou/Saiu viram filtro */
+.search-line { gap: 8px; padding: 0 12px; border: var(--border-thin); border-radius: 12px; background: var(--card); }
+.search-line .input { border: 0; min-height: 40px; padding: 0; background: transparent; }
+.filter-row { gap: 10px 16px; }
+.filter-row .select.picked { background-color: var(--amarelo); color: var(--block-ink); }
+.flow-pill { font: inherit; font-size: 12.5px; font-weight: 800; padding: 4px 10px; cursor: pointer; }
+.flow-pill.on { box-shadow: var(--shadow-sm); outline: 2px solid var(--line); outline-offset: 1px; }
+.flow-pill.off { opacity: .45; }
+.icon-btn.on { background: var(--amarelo); color: var(--block-ink); }
+.fold-head .small { white-space: nowrap; }
+@media (max-width: 520px) { .fold-head .fold-count { display: none; } .fold-head h2 { font-size: 1.05rem; } }

@@ -9,6 +9,7 @@ import { SyncBadge } from "./kit.tsx";
 import TxSheet, { type TxPreset } from "./TxSheet.tsx";
 import { onEnterKey } from "./enterSubmits.ts";
 import { NotificationInbox } from "./NotificationInbox.tsx";
+import { DayLimitWatcher } from "./DayLimit.tsx";
 import Inicio from "../pages/Inicio.tsx";
 
 const Lancamentos = lazy(() => import("../pages/Lancamentos.tsx"));
@@ -164,6 +165,7 @@ export default function Shell() {
       </div>
       {sheet && <TxSheet tx={sheet.tx} preset={sheet.preset} onClose={() => setSheet(null)} />}
       <NotificationInbox />
+      <DayLimitWatcher />
     </UiCtx.Provider>
   );
 }

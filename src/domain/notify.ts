@@ -3,7 +3,7 @@
 import { cleanName } from "./importer.ts";
 import { today } from "./dates.ts";
 import { categoryForName } from "./memory.ts";
-import { parseBRL } from "./money.ts";
+import { brl, parseBRL } from "./money.ts";
 import { matchRule } from "./rules.ts";
 import { normalize } from "./text.ts";
 import type { Account, Category, InboxItem, Rule, Tx } from "./types.ts";
@@ -43,6 +43,15 @@ export function parseNubank(title: string, text: string): NotifParse | "ignorar"
     return { kind: "despesa", on: /DEBITO/.test(n) ? "conta" : "cartao", amount, party: after(n, pos, /\b(?:APROVADA\s+)?(?:EM|NO ESTABELECIMENTO|NA LOJA)\s+/) };
   }
   return null;
+}
+
+/** Texto do aviso "lançado" (o celular avisa sem som). */
+export function launchNote(tx: Tx, accName: string, catName: string | null): { title: string; body: string } {
+  const v = brl(Math.abs(tx.amount));
+  return {
+    title: tx.kind === "receita" ? `Entrou: ${tx.name} ${v}` : `Lançado: ${tx.name} ${v}`,
+    body: `${accName} · ${catName ?? "sem categoria (toque para escolher)"}`,
+  };
 }
 
 export interface NotifCtx { accounts: Account[]; rules: Rule[]; categories: Category[]; txs: Tx[] }

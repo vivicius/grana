@@ -161,5 +161,7 @@ export interface Settings {
   };
   notified?: Record<string, number>; // o robô marca o que já avisou (não repete)
   seededAt?: number;
-  notifKey?: string; // chave do celular: deixa o MacroDroid pôr notificações na caixa de entrada (e nada mais)
+  notifKey?: string;
+  dayLimits?: Record<string, number>; // limite do dia (data -> centavos), em Mais › Limite do dia
+  homeShortcuts?: boolean; // mostra "Lançar rápido" no Início (Ajustes › Atalhos) // chave do celular: deixa o MacroDroid pôr notificações na caixa de entrada (e nada mais)
 }

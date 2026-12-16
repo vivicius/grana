@@ -3,13 +3,14 @@ name: Robô
 on:
   schedule:
     - cron: "*/30 * * * *" # painel Mercado (e aviso se o Bitcoin mexer muito)
+    - cron: "*/5 * * * *" # notificações do Nubank que o celular mandou viram lançamento (e avisa sem som)
     - cron: "40 2 * * *" # 23:40 em Brasília: rendimentos do CDI, débito automático, avisos de contas e limites
   workflow_dispatch:
     inputs:
       job:
         description: "O que rodar"
         type: choice
-        options: [market, daily, teste] # teste = manda uma notificação para conferir o celular
+        options: [market, daily, celular, teste] # teste = manda uma notificação para conferir o celular
         default: market
       seco:
         description: "Só mostrar o que faria (não grava, não notifica)"
@@ -21,7 +22,7 @@ permissions:
   id-token: write # para pedir ao Google um acesso temporário (sem chave guardada em lugar nenhum)
 
 concurrency:
-  group: robo
+  group: robo-${{ github.event.schedule || github.event.inputs.job }} # um de cada tipo por vez; tipos diferentes não se atrapalham
   cancel-in-progress: false
 
 jobs:
@@ -65,7 +66,11 @@ jobs:
         run: |
           JOB="$EVENT_JOB"
           if [ -z "$JOB" ]; then
-            if [ "$SCHEDULE" = "40 2 * * *" ]; then JOB=daily; else JOB=market; fi
+            case "$SCHEDULE" in
+              "40 2 * * *") JOB=daily ;;
+              "*/5 * * * *") JOB=celular ;;
+              *) JOB=market ;;
+            esac
           fi
           FLAGS=""
           if [ "$EVENT_DRY" = "true" ]; then FLAGS="--seco"; fi

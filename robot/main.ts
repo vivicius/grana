@@ -1,16 +1,17 @@
 // Robô do Grana (roda no GitHub Actions).
 //   deno run --allow-net --allow-env robot/main.ts market   -> a cada 30 min: painel Mercado (+ aviso do Bitcoin)
 //   deno run --allow-net --allow-env robot/main.ts daily    -> 23:40: rendimentos, débito automático, avisos
+//   deno run --allow-net --allow-env robot/main.ts celular  -> a cada 5 min: notificações do Nubank viram lançamento + aviso sem som
 //   acrescente --seco para só mostrar o que faria, sem gravar nem notificar.
 // No GitHub Actions o login é sem chave (federação de identidade): o Actions recebe um acesso temporário da
 // conta grana-robo e passa em GOOGLE_ACCESS_TOKEN + FIREBASE_PROJECT. Para rodar no PC, use FIREBASE_SA (JSON).
 // Sempre: OWNER_UID (o seu UID). Opcional: BRAPI_TOKEN.
-import type { Account, Bill, BillInstance, Category, Market, Settings, Tx } from "../src/domain/types.ts";
+import type { Account, Bill, BillInstance, Category, InboxItem, Market, Rule, Settings, Tx } from "../src/domain/types.ts";
 import { today as todayFn } from "../src/domain/dates.ts";
 import { sendAll } from "./fcm.ts";
 import { Firestore } from "./firestore.ts";
 import { accessToken, type ServiceAccount } from "./google.ts";
-import { markNotified, type Note, pickNotes, planDaily, planMarketNotes } from "./plan.ts";
+import { markNotified, type Note, pickNotes, planDaily, planMarketNotes, planPhone } from "./plan.ts";
 import { countBy, safe } from "./safe.ts";
 import { fetchMarket } from "./sources.ts";
 
@@ -41,7 +42,9 @@ try {
     if (dry) return;
     const devices = settings!.fcmTokens ?? [];
     const dead = devices.length ? await sendAll(project, token, devices, fresh) : [];
-    const patch: Record<string, unknown> = { notified: markNotified(settings!.notified, fresh.map((n) => n.key), now) };
+    const keys = fresh.filter((n) => n.mark !== false).map((n) => n.key);
+    if (!keys.length && !dead.length) return;
+    const patch: Record<string, unknown> = { notified: markNotified(settings!.notified, keys, now) };
     const fields = ["notified"];
     if (dead.length) { patch.fcmTokens = devices.filter((d) => !dead.includes(d)); fields.push("fcmTokens"); }
     await db.commit([{ path: `${me}/meta/settings`, data: patch, fields }]);
@@ -64,6 +67,26 @@ try {
     console.log(`dia ${today}: ${writes.length} gravações`, countBy(writes, (w) => w.col));
     if (!dry && writes.length) await db.commit(writes.map((w) => ({ path: `${me}/${w.col}/${w.data.id}`, data: w.data, stamp: true })));
     await notify(notes);
+  } else if (job === "celular") {
+    // o MacroDroid grava sem "createdAt": vale a hora em que chegou no servidor ("u")
+    const inbox = (await db.list<InboxItem & { u?: number }>(`${me}/inbox`))
+      .filter((i) => i.type === "notificacao")
+      .map((i) => ({ ...i, createdAt: i.createdAt ?? i.u ?? now }));
+    console.log(`notificações do celular: ${inbox.length}`);
+    if (inbox.length) {
+      const [accounts, txs, rules, categories] = await Promise.all([
+        db.list<Account>(`${me}/accounts`), db.list<Tx>(`${me}/txs`), db.list<Rule>(`${me}/rules`), db.list<Category>(`${me}/categories`),
+      ]);
+      const plan = planPhone({ accounts, txs, rules, categories, inbox, settings }, today);
+      console.log(`lançados: ${plan.txs.length}, para revisar: ${inbox.length - plan.removes.length}`);
+      if (!dry) {
+        await db.commit([
+          ...plan.txs.map((t) => ({ path: `${me}/txs/${t.id}`, data: t as Tx & Record<string, unknown>, stamp: true })),
+          ...plan.removes.map((id) => ({ path: `${me}/inbox/${id}`, data: { del: true }, stamp: true })), // lápide, como o app faz
+        ]);
+      }
+      await notify(plan.notes);
+    }
   } else if (job === "teste") {
     // manda uma notificação para todos os aparelhos ligados, sem passar pelas preferências
     const devices = settings.fcmTokens ?? [];
@@ -74,7 +97,7 @@ try {
       console.log(`enviadas: ${devices.length - dead.length}, aparelhos que não existem mais: ${dead.length}`);
     }
   } else {
-    throw new Error(`job desconhecido: ${job} (use market, daily ou teste)`);
+    throw new Error(`job desconhecido: ${job} (use market, daily, celular ou teste)`);
   }
 } catch (e) {
   // mensagem limpa: o registro do GitHub Actions é público

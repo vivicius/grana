@@ -67,6 +67,7 @@ self.addEventListener("push", (e) => {
     badge: "./icons/badge-96.png",
     tag: d.tag || undefined, // mesma tag = substitui a anterior em vez de empilhar
     renotify: Boolean(d.tag),
+    silent: d.silent === "1" || d.silent === true, // aviso de lançamento e limite do dia: sem som
     data: { url: d.url || "./#/inicio" },
     lang: "pt-BR",
   }));
