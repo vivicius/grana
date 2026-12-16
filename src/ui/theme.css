@@ -431,7 +431,7 @@ button.item:hover { background: color-mix(in srgb, var(--bg) 60%, transparent); 
 .pie-detail h3 { margin: 0; font-size: 15px; }
 .pie-detail .list { max-height: 360px; overflow: auto; }
 .pie-detail .btn { justify-self: start; }
-.order-select .select.sm, .filter-row .select.sm, .pie-detail .select.sm { width: auto; min-height: 32px; padding: 4px 30px 4px 10px; font-size: 13px; }
+.order-select .select.sm, .pie-detail .select.sm { width: auto; min-height: 32px; padding: 4px 30px 4px 10px; font-size: 13px; }
 
 /* campo de valor com conta */
 .money-wrap { display: grid; gap: 6px; }
@@ -448,11 +448,51 @@ button.item:hover { background: color-mix(in srgb, var(--bg) 60%, transparent); 
 /* Lançamentos: busca escondida na lupa, filtros visíveis, Entrou/Saiu viram filtro */
 .search-line { gap: 8px; padding: 0 12px; border: var(--border-thin); border-radius: 12px; background: var(--card); }
 .search-line .input { border: 0; min-height: 40px; padding: 0; background: transparent; }
-.filter-row { gap: 10px 16px; }
-.filter-row .select.picked { background-color: var(--amarelo); color: var(--block-ink); }
-.flow-pill { font: inherit; font-size: 12.5px; font-weight: 800; padding: 4px 10px; cursor: pointer; }
-.flow-pill.on { box-shadow: var(--shadow-sm); outline: 2px solid var(--line); outline-offset: 1px; }
-.flow-pill.off { opacity: .45; }
 .icon-btn.on { background: var(--amarelo); color: var(--block-ink); }
 .fold-head .small { white-space: nowrap; }
 @media (max-width: 520px) { .fold-head .fold-count { display: none; } .fold-head h2 { font-size: 1.05rem; } }
+
+/* ---------- Lançamentos: topo leve, Entrou/Saiu em blocos, filtros compactos ---------- */
+.lanc-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.flow-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (min-width: 900px) { .flow-tiles { max-width: 640px; } }
+.flow-tile {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; padding: 10px 13px 11px;
+  border: var(--border); border-radius: var(--r); background: var(--block); color: var(--block-ink); box-shadow: var(--shadow-sm);
+  text-align: left; transition: transform .05s, box-shadow .05s, opacity .15s;
+}
+.flow-tile .flow-label { display: flex; align-items: center; gap: 5px; width: 100%; font-size: 12.5px; font-weight: 800; }
+.flow-tile .flow-check { margin-left: auto; }
+.flow-tile b { max-width: 100%; font: 400 20px/1.1 var(--head); letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-tile:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--shadow-c); }
+.flow-tile.off { background: var(--card); color: var(--muted); box-shadow: none; border-color: color-mix(in srgb, var(--line) 30%, transparent); }
+
+.lanc-filters { display: flex; flex-direction: column; gap: 10px; }
+.chips.scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 2px 14px; }
+.chips.scroll::-webkit-scrollbar { display: none; }
+@media (min-width: 900px) { .chips.scroll { flex-wrap: wrap; margin: 0; padding: 0; } }
+
+.chip-select { position: relative; display: inline-flex; min-width: 0; color: var(--ink); }
+.chip-select select {
+  appearance: none; field-sizing: content; max-width: 100%; height: 34px; margin: 0; padding: 0 28px 0 31px;
+  border: var(--border-thin); border-radius: var(--r-pill); background: var(--card); color: inherit;
+  font: 700 13px var(--body); text-overflow: ellipsis; cursor: pointer;
+}
+.chip-select select option { background: var(--card); color: var(--ink); }
+.chip-select svg { position: absolute; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.chip-select svg:first-child { left: 11px; }
+.chip-select svg:last-child { right: 11px; }
+.chip-select.picked { color: var(--block-ink); }
+.chip-select.picked select { background: var(--amarelo); }
+
+.lanc-count { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 22px; margin-top: -4px; }
+.lanc-count .card-link { padding: 0; color: var(--ink); }
+.lanc-fold { display: flex; align-items: center; gap: 11px; }
+.lanc-fold .grow b { display: block; font: 400 16px/1.15 var(--head); }
+.lanc-fold .grow .small { display: block; margin-top: 2px; }
+.lanc-fold > .money { font-weight: 800; white-space: nowrap; }
+.card > .lanc-fold[aria-expanded="true"] { margin-bottom: 8px; }
+.lanc-note { margin: 0 0 4px; }
+.banner.slim { padding: 8px 12px; border: var(--border-thin); font-size: 13px; text-align: left; }
+.banner.slim b { font-weight: 800; white-space: nowrap; }
+.lanc .card > div:first-child > .day-head { padding-top: 0; }

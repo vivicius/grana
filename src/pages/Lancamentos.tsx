@@ -7,7 +7,7 @@ import { normalize } from "../domain/text.ts";
 import { Icon } from "../ui/icons.tsx";
 import { Empty, MonthNav } from "../ui/kit.tsx";
 import { TxRow } from "../ui/parts.tsx";
-import { byDay, OrderSelect, TX_SORTS, type TxOrder } from "../ui/txSort.tsx";
+import { byDay, TX_ORDERS, TX_SORTS, type TxOrder } from "../ui/txSort.tsx";
 import { useUi } from "../ui/Shell.tsx";
 
 export default function Lancamentos() {
@@ -59,19 +59,28 @@ export default function Lancamentos() {
   const dueLabel = `${String(cardAcc?.dueDay ?? 14).padStart(2, "0")}/${month.slice(5, 7)}`;
 
   const inSum = base.filter((t) => t.kind === "receita").reduce((a, t) => a + t.amount, 0);
-  const outSum = -base.filter((t) => t.kind === "despesa").reduce((a, t) => a + t.amount, 0);
+  const outSum = -base.filter((t) => t.kind === "despesa").reduce((a, t) => a + t.amount, 0) + 0; // + 0: sem "-R$ 0,00"
   const closeSearch = () => { setQ(""); setSearching(false); };
 
+  const cardSum = -card.filter((t) => t.kind === "despesa").reduce((a, t) => a + t.amount, 0);
+  const accs = s.accounts.filter((a) => !a.archived && ["conta", "cartao", "carteira"].includes(a.type));
+  const flowTile = (f: "in" | "out", label: string, icon: string, color: string, sum: number) => (
+    <button className={`flow-tile c-${color} ${flow === f ? "on" : flow ? "off" : ""}`} aria-pressed={flow === f} onClick={() => setFlow(flow === f ? null : f)}>
+      <span className="flow-label"><Icon name={icon} size={15} weight="bold" /> {label}{flow === f && <Icon name="Check" size={14} weight="bold" className="flow-check" />}</span>
+      <b className="money">{brl(sum)}</b>
+    </button>
+  );
+
   return (
-    <div className="stack">
-      <div className="between wrap">
-        <h1 className="desk-only">Lançamentos</h1>
-        {!q && !noCat && <MonthNav month={month} onChange={setMonth} />}
-        <div className="row">
-          <button className={`icon-btn sm ${searching ? "on" : ""}`} aria-label="Buscar em todos os meses" onClick={() => (searching ? closeSearch() : setSearching(true))}>
+    <div className="stack lanc">
+      <h1 className="desk-only">Lançamentos</h1>
+      <div className="lanc-top">
+        {!q && !noCat ? <MonthNav month={month} onChange={setMonth} /> : <b>{noCat ? "Sem categoria" : "Busca em todos os meses"}</b>}
+        <div className="row" style={{ gap: 8 }}>
+          <button className={`icon-btn sm ${searching ? "on" : ""}`} aria-label="Buscar em todos os meses" title="Buscar" onClick={() => (searching ? closeSearch() : setSearching(true))}>
             <Icon name={searching ? "X" : "MagnifyingGlass"} size={17} />
           </button>
-          <a className="btn sm" href="#/importar"><Icon name="UploadSimple" size={16} /> Importar</a>
+          <a className="icon-btn sm" href="#/importar" aria-label="Importar extrato" title="Importar extrato"><Icon name="UploadSimple" size={17} /></a>
           <button className="btn sm primary desk-only" onClick={() => openTx()}><Icon name="Plus" size={16} /> Lançar</button>
         </div>
       </div>
@@ -84,50 +93,64 @@ export default function Lancamentos() {
       )}
 
       {uncategorized > 0 && (
-        <button className={`banner ${noCat ? "c-menta" : "c-amarelo"}`} onClick={() => setNoCat(!noCat)} style={{ textAlign: "left" }}>
-          <Icon name={noCat ? "X" : "Warning"} /> <span className="grow">{noCat ? "Mostrando só os sem categoria. Toque para voltar." : `${uncategorized} lançamento${uncategorized > 1 ? "s" : ""} sem categoria. Toque para resolver.`}</span>
+        <button className={`banner slim ${noCat ? "c-menta" : "c-amarelo"}`} onClick={() => setNoCat(!noCat)}>
+          <Icon name={noCat ? "Check" : "Warning"} size={17} />
+          <span className="grow">{noCat ? "Mostrando só os sem categoria" : `${uncategorized} lançamento${uncategorized > 1 ? "s" : ""} sem categoria`}</span>
+          <b className="row" style={{ gap: 2 }}>{noCat ? "Voltar" : "Resolver"}<Icon name="CaretRight" size={14} /></b>
         </button>
       )}
 
-      <div className="card flat stack-sm">
-        <div className="chips wrap">
-          <button className={`chip ${!acc ? "on" : ""}`} onClick={() => setAcc(null)}>Todas as contas</button>
-          {s.accounts.filter((a) => !a.archived && ["conta", "cartao", "carteira"].includes(a.type)).map((a) => (
+      <div className="flow-tiles">
+        {flowTile("in", "Entrou", "ArrowDownLeft", "menta", inSum)}
+        {flowTile("out", "Saiu", "ArrowUpRight", "salmao", outSum)}
+      </div>
+
+      <div className="lanc-filters">
+        <div className="chips scroll" role="group" aria-label="Conta">
+          <button className={`chip ${!acc ? "on" : ""}`} onClick={() => setAcc(null)}>Todas</button>
+          {accs.map((a) => (
             <button key={a.id} className={`chip c-${a.color} ${acc === a.id ? "on" : ""}`} onClick={() => setAcc(acc === a.id ? null : a.id)}><Icon name={a.icon} size={15} />{a.name}</button>
           ))}
         </div>
-        <div className="row wrap filter-row">
-          <label className="row small" style={{ gap: 8 }}>
-            <span className="muted">Categoria</span>
-            <select className={`select sm ${cat ? "picked" : ""}`} value={cat ?? ""} onChange={(e) => setCat(e.target.value || null)} aria-label="Categoria">
-              <option value="">Todas</option>
+        <div className="row" style={{ gap: 8 }}>
+          <label className={`chip-select ${cat ? "picked" : ""}`}>
+            <Icon name="Tag" size={15} />
+            <select value={cat ?? ""} onChange={(e) => setCat(e.target.value || null)} aria-label="Categoria">
+              <option value="">Todas as categorias</option>
               {s.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
+            <Icon name="CaretDown" size={13} weight="bold" />
           </label>
-          <OrderSelect value={order} onChange={setOrder} />
+          <label className="chip-select">
+            <Icon name="ArrowsDownUp" size={15} />
+            <select value={order} onChange={(e) => setOrder(e.target.value as TxOrder)} aria-label="Ordenar por">
+              {TX_ORDERS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+            <Icon name="CaretDown" size={13} weight="bold" />
+          </label>
         </div>
       </div>
 
-      <div className="row small wrap">
-        <button className={`pill block c-menta flow-pill ${flow === "in" ? "on" : flow ? "off" : ""}`} aria-pressed={flow === "in"} onClick={() => setFlow(flow === "in" ? null : "in")}>Entrou {brl(inSum)}</button>
-        <button className={`pill block c-salmao flow-pill ${flow === "out" ? "on" : flow ? "off" : ""}`} aria-pressed={flow === "out"} onClick={() => setFlow(flow === "out" ? null : "out")}>Saiu {brl(outSum)}</button>
-        <span className="muted">{list.length} lançamento{list.length === 1 ? "" : "s"}{flow ? ` · só ${flow === "in" ? "entradas" : "saídas"} (toque de novo para ver tudo)` : " · cartão entra no mês em que a fatura vence"}</span>
+      <div className="lanc-count small muted">
+        <span>{list.length} lançamento{list.length === 1 ? "" : "s"}{flow ? ` · só ${flow === "in" ? "entradas" : "saídas"}` : ""}</span>
+        {flow && <button className="card-link" onClick={() => setFlow(null)}>Ver tudo</button>}
       </div>
 
       {card.length > 0 && (
         <section className="card">
-          <button className="card-head fold-head" aria-expanded={cardOpen} onClick={() => setCardOpen(!cardOpen)}>
-            <h2><Icon name="CreditCard" /> Fatura do cartão que vence em {dueLabel}</h2>
-            <span className="row" style={{ gap: 8 }}>
-              <span className="muted small fold-count">{card.length} compra{card.length === 1 ? "" : "s"}</span>
-              <b className="small">{brl(-card.filter((t) => t.kind === "despesa").reduce((a, t) => a + t.amount, 0))}</b>
-              <Icon name="CaretDown" size={18} className={`fold-caret ${cardOpen ? "open" : ""}`} />
+          <button className="fold-head lanc-fold" aria-expanded={cardOpen} onClick={() => setCardOpen(!cardOpen)}>
+            <span className="cat-dot c-lilas"><Icon name="CreditCard" size={17} /></span>
+            <span className="grow">
+              <b>Fatura do cartão</b>
+              <span className="muted small">vence {dueLabel} · {card.length} compra{card.length === 1 ? "" : "s"}</span>
             </span>
+            <b className="money">{brl(cardSum)}</b>
+            <Icon name="CaretDown" size={18} className={`fold-caret ${cardOpen ? "open" : ""}`} />
           </button>
           {cardOpen && (
             <>
-              <p className="muted tiny" style={{ marginTop: 0 }}>Compras feitas antes, que você paga em {monthName(month)}. O que você comprar no cartão agora aparece no mês da próxima fatura.</p>
-              <ul className="list">{card.map((t) => <TxRow key={t.id} tx={t} showDate />)}</ul>
+              <p className="muted tiny lanc-note">Compras feitas antes, que você paga em {monthName(month)}. O que você comprar no cartão agora aparece no mês da próxima fatura.</p>
+              <ul className="list">{card.map((t) => <TxRow key={t.id} tx={t} showDate showAccount={false} />)}</ul>
             </>
           )}
         </section>
@@ -139,10 +162,10 @@ export default function Lancamentos() {
           return (
             <div key={d}>
               <div className="day-head"><span>{longDay(d)}</span><span>{tot ? brl(tot) : ""}</span></div>
-              <ul className="list">{txs.map((t) => <TxRow key={t.id} tx={t} showDate={!!q || noCat} />)}</ul>
+              <ul className="list">{txs.map((t) => <TxRow key={t.id} tx={t} showDate={!!q || noCat} showAccount={!acc} />)}</ul>
             </div>
           );
-        }) : <ul className="list">{rest.map((t) => <TxRow key={t.id} tx={t} showDate />)}</ul>}
+        }) : <ul className="list">{rest.map((t) => <TxRow key={t.id} tx={t} showDate showAccount={!acc} />)}</ul>}
       </section>
     </div>
   );
