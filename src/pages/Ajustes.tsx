@@ -10,6 +10,7 @@ import { Icon } from "../ui/icons.tsx";
 import { CategoryDropdown, CategorySheet, Picker } from "../ui/categories.tsx";
 import { AccDot, AccountSelect, CatDot, CategorySelect, centsOf, centsToInput, MoneyInput, Seg, Sheet, useToast } from "../ui/kit.tsx";
 import { useUi } from "../ui/Shell.tsx";
+import { firebaseConfig } from "../data/firebase-config.ts";
 
 type Tab = "contas" | "categorias" | "atalhos" | "regras" | "geral";
 const TABS: [Tab, string][] = [["contas", "Contas"], ["categorias", "Categorias"], ["atalhos", "Atalhos"], ["regras", "Regras"], ["geral", "Geral"]];
@@ -287,6 +288,7 @@ function Geral() {
 
   return (
     <div className="dash">
+      <Celular />
       <ApagarImportados />
       <section className="card s6 stack-sm">
         <h2>Aparência</h2>
@@ -365,6 +367,55 @@ function ApagarImportados() {
         toast(`${ids.length} lançamentos de ${monthLabel(m)} apagados`);
         setSure(false); setMonth("");
       }}><Icon name="Trash" size={16} /> {sure ? `Apagar mesmo os ${ids.length}` : `Apagar ${ids.length} de ${monthLabel(m)}`}</button>
+    </section>
+  );
+}
+
+/** Chave para o MacroDroid mandar as notificações do Nubank. Ela só deixa criar notificação na caixa de entrada. */
+function Celular() {
+  const s = useStore();
+  const toast = useToast();
+  const [uid, setUid] = useState<string | null>(null);
+  const [sure, setSure] = useState(false);
+  useEffect(() => {
+    if (s.mode === "firebase") import("../data/firestore.ts").then((m) => setUid(m.firebase().auth.currentUser?.uid ?? null));
+  }, [s.mode]);
+  if (s.mode !== "firebase") return null;
+  const key = s.settings.notifKey && s.settings.notifKey.length >= 32 ? s.settings.notifKey : null;
+  const makeKey = () => {
+    const b = crypto.getRandomValues(new Uint8Array(24));
+    s.setSettings({ notifKey: btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") });
+    setSure(false);
+  };
+  const p = firebaseConfig.projectId;
+  const url = `https://firestore.googleapis.com/v1/projects/${p}/databases/(default)/documents:commit`;
+  const body = key && uid ? JSON.stringify({ writes: [{
+    update: { name: `projects/${p}/databases/(default)/documents/users/${uid}/inbox/ntf_HORA`, fields: {
+      type: { stringValue: "notificacao" }, chave: { stringValue: key }, title: { stringValue: "TITULO" }, text: { stringValue: "TEXTO" },
+    } },
+    updateTransforms: [{ fieldPath: "u", setToServerValue: "REQUEST_TIME" }],
+    currentDocument: { exists: false },
+  }] }) : "";
+  const copy = (t: string, what: string) => navigator.clipboard.writeText(t).then(() => toast(`${what} copiado`), () => toast("Não consegui copiar"));
+  return (
+    <section className="card s6 stack-sm">
+      <h2>Notificações do celular</h2>
+      <p className="muted small" style={{ margin: 0 }}>O MacroDroid lê as notificações do Nubank e manda pra cá. Compras e Pix viram lançamento sozinhos quando o app abre; o resto fica em Importar para você revisar.</p>
+      {!key ? (
+        <button className="btn primary" onClick={makeKey}><Icon name="Key" size={16} /> Criar chave do celular</button>
+      ) : (
+        <>
+          <p className="small" style={{ margin: 0 }}>No MacroDroid, ação <b>Requisição HTTP</b>, método <b>POST</b>, tipo <b>application/json</b>. Copie aqui no celular e cole lá:</p>
+          <div className="row wrap" style={{ gap: 6 }}>
+            <button className="btn sm" onClick={() => copy(url, "Endereço")}><Icon name="Copy" size={15} /> Copiar endereço</button>
+            <button className="btn sm" disabled={!body} onClick={() => copy(body, "Corpo")}><Icon name="Copy" size={15} /> Copiar corpo</button>
+          </div>
+          <p className="muted tiny" style={{ margin: 0 }}>No corpo, troque <b>TITULO</b> e <b>TEXTO</b> pelo título e pelo texto da notificação, e <b>HORA</b> pela hora do sistema em segundos (pelo botão de texto mágico do MacroDroid).</p>
+          <button className="btn sm ghost" style={{ alignSelf: "flex-start" }} onClick={() => (sure ? makeKey() : setSure(true))}>
+            <Icon name="ArrowsClockwise" size={15} /> {sure ? "Trocar mesmo? O MacroDroid para até você colar o corpo novo" : "Trocar a chave"}
+          </button>
+        </>
+      )}
     </section>
   );
 }

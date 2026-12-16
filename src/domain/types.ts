@@ -28,7 +28,7 @@ export interface Account {
 
 export type TxKind = "despesa" | "receita" | "transferencia" | "rendimento" | "ajuste";
 export type TxStatus = "ok" | "previsto";
-export type TxSource = "manual" | "atalho" | "importacao" | "conta" | "robo" | "claude" | "inicial";
+export type TxSource = "manual" | "atalho" | "importacao" | "conta" | "robo" | "claude" | "inicial" | "notificacao";
 
 export interface Tx {
   id: string;
@@ -111,8 +111,12 @@ export interface Shortcut {
 
 export interface InboxItem {
   id: string;
-  type: "boleto" | "extrato";
-  createdAt: number;
+  type: "boleto" | "extrato" | "notificacao";
+  createdAt: number; // na notificação: a hora em que chegou no servidor
+  // notificação do celular (MacroDroid)
+  title?: string;
+  text?: string;
+  chave?: string;
   // boleto
   payee?: string;
   amount?: number | null;
@@ -157,4 +161,5 @@ export interface Settings {
   };
   notified?: Record<string, number>; // o robô marca o que já avisou (não repete)
   seededAt?: number;
+  notifKey?: string; // chave do celular: deixa o MacroDroid pôr notificações na caixa de entrada (e nada mais)
 }

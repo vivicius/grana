@@ -34,6 +34,23 @@ service cloud.firestore {
             || (request.resource.data.amount is int && request.resource.data.amount > 0 && request.resource.data.amount < 10000000));
     }
 
+    // O celular (MacroDroid) só pode CRIAR notificações na caixa de entrada, com a chave que o app gerou
+    // (Ajustes > Notificações do celular). Sem login: quem não tem a chave não grava nada. Trocar a chave corta o acesso.
+    function notificacaoDoCelular(uid, id) {
+      let d = request.resource.data;
+      let k = get(/databases/$(database)/documents/users/$(uid)/meta/settings).data.get('notifKey', '');
+      return uid == dono() && k is string && k.size() >= 32 && d.get('chave', '') == k
+        && d.keys().hasOnly(['type', 'chave', 'title', 'text', 'u'])
+        && d.type == 'notificacao'
+        && d.get('title', '') is string && d.get('title', '').size() < 300
+        && d.get('text', '') is string && d.get('text', '').size() < 2000
+        && carimbado()
+        && id.matches('ntf_[^/]{1,80}');
+    }
+    match /users/{uid}/inbox/{id} {
+      allow create: if notificacaoDoCelular(uid, id);
+    }
+
     // settings: só o dono. market: o robô grava (pela conta de serviço, que não passa por aqui); o dono só lê.
     match /users/{uid}/meta/settings { allow read, write: if souDono(uid); }
     match /users/{uid}/meta/market { allow read: if souDono(uid); }

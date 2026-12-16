@@ -93,7 +93,9 @@ export function createFirestoreRepo(uid: string): Repo {
   const emit = (c: Col) => h?.rows(c, [...mem.get(c)!.values()]);
 
   const toRow = (id: string, data: Record<string, unknown>): Row => {
-    const { u: _u, del: _del, ...rest } = data;
+    const { u, del: _del, ...rest } = data;
+    // notificação do celular chega sem "createdAt": vale a hora em que o servidor recebeu
+    if (rest.type === "notificacao" && rest.createdAt == null && u instanceof Timestamp) rest.createdAt = u.toMillis();
     return { ...rest, id };
   };
 

@@ -8,6 +8,7 @@ import { Icon } from "./icons.tsx";
 import { SyncBadge } from "./kit.tsx";
 import TxSheet, { type TxPreset } from "./TxSheet.tsx";
 import { onEnterKey } from "./enterSubmits.ts";
+import { NotificationInbox } from "./NotificationInbox.tsx";
 import Inicio from "../pages/Inicio.tsx";
 
 const Lancamentos = lazy(() => import("../pages/Lancamentos.tsx"));
@@ -95,7 +96,7 @@ export default function Shell() {
   }, [s.bills, s.billInstances, s.billById, s.today]);
 
   const ui = useMemo<Ui>(() => ({ openTx: (preset) => setSheet({ preset }), editTx: (tx) => setSheet({ tx }), arg }), [arg]);
-  const badge = (r: Route) => (r === "contas" && billsDue ? billsDue : r === "importar" && s.inbox.filter((i) => i.type === "extrato").length) || null;
+  const badge = (r: Route) => (r === "contas" && billsDue ? billsDue : r === "importar" && s.inbox.filter((i) => i.type === "extrato" || i.type === "notificacao").length) || null;
   const title = NAV.find(([k]) => k === route)?.[2] ?? "Mais";
 
   let page: ReactNode;
@@ -162,6 +163,7 @@ export default function Shell() {
         </nav>
       </div>
       {sheet && <TxSheet tx={sheet.tx} preset={sheet.preset} onClose={() => setSheet(null)} />}
+      <NotificationInbox />
     </UiCtx.Provider>
   );
 }
