@@ -36,10 +36,13 @@ export default function Lancamentos() {
   // No mês, as compras do cartão ficam num bloco só: é a fatura que vence nesse mês.
   const isCard = (t: (typeof s.txs)[number]) => s.accById.get(t.accountId)?.type === "cartao";
   const splitCard = !q && !noCat;
-  const card = splitCard ? list.filter(isCard) : [];
+  // mais recente primeiro: dia mais novo no topo e, no mesmo dia, o último lançado em cima
+  const newest = (a: (typeof s.txs)[number], b: (typeof s.txs)[number]) => b.date.localeCompare(a.date) || (b.createdAt ?? 0) - (a.createdAt ?? 0);
+  const card = splitCard ? list.filter(isCard).sort(newest) : [];
+  const [cardOpen, setCardOpen] = useState(false);
   const days = useMemo(() => {
     const m = new Map<string, typeof list>();
-    for (const t of list) if (!(splitCard && isCard(t))) m.set(t.date, [...(m.get(t.date) ?? []), t]);
+    for (const t of [...list].sort(newest)) if (!(splitCard && isCard(t))) m.set(t.date, [...(m.get(t.date) ?? []), t]);
     return [...m];
   }, [list, splitCard, s.accById]);
   const cardAcc = s.accounts.find((a) => a.type === "cartao");
@@ -91,9 +94,20 @@ export default function Lancamentos() {
 
       {card.length > 0 && (
         <section className="card">
-          <div className="card-head"><h2>Fatura do cartão que vence em {dueLabel}</h2><b className="small">{brl(-card.filter((t) => t.kind === "despesa").reduce((a, t) => a + t.amount, 0))}</b></div>
-          <p className="muted tiny" style={{ marginTop: 0 }}>Compras feitas antes, que você paga em {monthName(month)}. O que você comprar no cartão agora aparece no mês da próxima fatura.</p>
-          <ul className="list">{card.map((t) => <TxRow key={t.id} tx={t} showDate />)}</ul>
+          <button className="card-head fold-head" aria-expanded={cardOpen} onClick={() => setCardOpen(!cardOpen)}>
+            <h2><Icon name="CreditCard" /> Fatura do cartão que vence em {dueLabel}</h2>
+            <span className="row" style={{ gap: 8 }}>
+              <span className="muted small">{card.length} compra{card.length === 1 ? "" : "s"}</span>
+              <b className="small">{brl(-card.filter((t) => t.kind === "despesa").reduce((a, t) => a + t.amount, 0))}</b>
+              <Icon name="CaretDown" size={18} className={`fold-caret ${cardOpen ? "open" : ""}`} />
+            </span>
+          </button>
+          {cardOpen && (
+            <>
+              <p className="muted tiny" style={{ marginTop: 0 }}>Compras feitas antes, que você paga em {monthName(month)}. O que você comprar no cartão agora aparece no mês da próxima fatura.</p>
+              <ul className="list">{card.map((t) => <TxRow key={t.id} tx={t} showDate />)}</ul>
+            </>
+          )}
         </section>
       )}
 
