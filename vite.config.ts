@@ -30,8 +30,10 @@ function csp(): Plugin {
 }
 
 // base "/grana/": o endereço no GitHub Pages é https://vivicius.github.io/grana/
+// GRANA_BASE=/ monta para o endereço próprio (https://grana-bdd9a.web.app), que fica na raiz.
+const BASE = globalThis.process?.env?.GRANA_BASE || "/grana/";
 export default defineConfig(({ command, isPreview }) => ({
-  base: command === "build" || isPreview ? "/grana/" : "/",
+  base: command === "build" || isPreview ? BASE : "/",
   plugins: [react(), csp()],
   server: { host: true, port: 5173 },
   build: { chunkSizeWarningLimit: 900 },

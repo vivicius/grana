@@ -29,6 +29,9 @@ jobs:
         run: deno run -A npm:typescript@5/tsc --noEmit -p tsconfig.json
       - name: Montar
         run: deno run -A npm:vite build
+        env:
+          # com o endereço próprio ligado, a cópia antiga avisa que o Grana mudou de endereço
+          VITE_NEW_HOME: ${{ vars.FIREBASE_HOSTING == 'on' && 'https://grana-bdd9a.web.app/' || '' }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
@@ -42,3 +45,35 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # Endereço próprio do Grana (https://grana-bdd9a.web.app): origem só dele e cabeçalhos de segurança.
+  # Liga com a variável do repositório FIREBASE_HOSTING = on.
+  firebase:
+    needs: build
+    if: vars.FIREBASE_HOSTING == 'on'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno install
+      - name: Montar para a raiz do endereço
+        run: deno run -A npm:vite build --outDir dist-web
+        env:
+          GRANA_BASE: /
+      - name: Acesso temporário ao Google (mesma conta do robô, sem chave)
+        id: google
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/824246667972/locations/global/workloadIdentityPools/github/providers/grana
+          service_account: grana-robo@grana-bdd9a.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_lifetime: 600s
+          access_token_scopes: https://www.googleapis.com/auth/firebase.hosting
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Publicar no Firebase Hosting
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: deno run --allow-net --allow-read --allow-env deploy/hosting.ts dist-web

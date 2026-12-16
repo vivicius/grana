@@ -10,6 +10,7 @@ import TxSheet, { type TxPreset } from "./TxSheet.tsx";
 import { onEnterKey } from "./enterSubmits.ts";
 import { NotificationInbox } from "./NotificationInbox.tsx";
 import { DayLimitWatcher } from "./DayLimit.tsx";
+import { MovedBanner } from "./Moved.tsx";
 import Inicio from "../pages/Inicio.tsx";
 
 const Lancamentos = lazy(() => import("../pages/Lancamentos.tsx"));
@@ -146,6 +147,7 @@ export default function Shell() {
               <button className="icon-btn sm" onClick={themeNext} aria-label="Trocar tema"><Icon name={document.documentElement.dataset.theme === "dark" ? "Sun" : "Moon"} size={17} /></button>
             </div>
           </div>
+          <MovedBanner />
           {s.mode === "local" && route === "inicio" && (
             <div className="banner c-lilas" style={{ marginBottom: 14 }}><Icon name="Info" /> Modo demonstração: os dados ficam só neste navegador até o Firebase ser configurado.</div>
           )}

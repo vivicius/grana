@@ -105,6 +105,13 @@ export function StoreProvider({ repo, seed, children }: { repo: Repo; seed: bool
     repo.write(ops);
   }, [ready, seed, repo]);
 
+  // ajustes de nome pedidos depois: só mexem se o nome ainda for o antigo (se você mudou, fica o seu)
+  useEffect(() => {
+    if (!ready) return;
+    const old = cols.categories.find((c) => c.id === "seed_cat_uber" && c.name === "Uber e táxi");
+    if (old) repo.write([{ op: "set", col: "categories", row: { ...old, name: "Uber" } }]);
+  }, [ready, cols.categories, repo]);
+
   useEffect(() => {
     const t = setInterval(() => setToday(todayFn()), 60_000);
     return () => clearInterval(t);

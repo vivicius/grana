@@ -52,7 +52,7 @@ export const signOut = () => fbSignOut(firebase().auth);
  * Sair de verdade: espera o que falta subir para a nuvem, sai da conta e apaga a cópia local
  * (o cache offline tem todos os lançamentos). Assim nada fica num computador emprestado.
  */
-export async function signOutAndForget(): Promise<void> {
+export async function signOutAndForget(after?: () => void): Promise<void> {
   const { db, auth } = firebase();
   const synced = await Promise.race([
     waitForPendingWrites(db).then(() => true),
@@ -63,7 +63,9 @@ export async function signOutAndForget(): Promise<void> {
   await terminate(db);
   await clearIndexedDbPersistence(db).catch(() => {}); // outra aba aberta impede; ela já está deslogada
   for (const k of Object.keys(localStorage)) if (k.startsWith("grana2:") && k !== "grana2:theme") localStorage.removeItem(k);
-  location.reload();
+  for (const k of Object.keys(localStorage)) if (k.startsWith("grana:")) localStorage.removeItem(k);
+  if (after) after();
+  else location.reload();
 }
 
 /** O servidor já tem os dados iniciais? (só pergunta online, para nunca semear por cima do que existe) */
