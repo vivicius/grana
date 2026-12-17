@@ -4,6 +4,7 @@ import { useStore } from "../data/store.tsx";
 import { addDays, longDay } from "../domain/dates.ts";
 import { DAY_LIMIT_TAG, dayLimitInfo, dayLimitNote, dayLimitOf, daySpent, setDayLimit } from "../domain/daylimit.ts";
 import { brl } from "../domain/money.ts";
+import type { Settings, Tx } from "../domain/types.ts";
 import { Icon } from "./icons.tsx";
 import { Bar, centsOf, centsToInput, MoneyInput, Seg, Sheet, useToast } from "./kit.tsx";
 
@@ -19,7 +20,22 @@ async function showLimitNotification(title: string, body: string) {
   } as NotificationOptions).catch(() => {});
 }
 
-/** Fica de olho nos gastos do dia: quando muda, atualiza a notificação da barra. */
+/** Atualiza a notificação da barra se o valor mudou (guarda o último mostrado, para não repetir).
+ *  Chamado direto por quem lança, no mesmo passo: com o app em segundo plano o Android congela a página
+ *  antes da tela redesenhar, então esperar o DayLimitWatcher deixava a barra parada até abrir o app. */
+export function pushDayLimit(dayLimits: Settings["dayLimits"], txs: Tx[], today: string) {
+  const l = dayLimitOf(dayLimits, today);
+  if (!l) return;
+  const spent = daySpent(txs, today, l.from);
+  const key = `grana:limite-dia:${today}`;
+  const now = `${spent}/${l.cents}/${l.from ?? "dia"}`;
+  if (localStorage.getItem(key) === now) return; // já mostrou este valor (o robô também manda quando a compra vem do celular)
+  localStorage.setItem(key, now);
+  const n = dayLimitNote(spent, l.cents);
+  showLimitNotification(n.title, n.body);
+}
+
+/** Fica de olho nos gastos do dia: quando muda (lançou à mão, mudou o limite...), atualiza a notificação da barra. */
 export function DayLimitWatcher() {
   const s = useStore();
   const l = dayLimitOf(s.settings.dayLimits, s.today);
@@ -27,14 +43,8 @@ export function DayLimitWatcher() {
   const from = l?.from ?? null;
   const spent = limit ? daySpent(s.txs, s.today, from) : 0;
   useEffect(() => {
-    if (!s.ready || !limit) return;
-    const key = `grana:limite-dia:${s.today}`;
-    const now = `${spent}/${limit}/${from ?? "dia"}`;
-    if (localStorage.getItem(key) === now) return; // já mostrou este valor (o robô também manda quando a compra vem do celular)
-    localStorage.setItem(key, now);
-    const n = dayLimitNote(spent, limit);
-    showLimitNotification(n.title, n.body);
-  }, [s.ready, s.today, limit, from, spent]);
+    if (s.ready && limit) pushDayLimit(s.settings.dayLimits, s.txs, s.today);
+  }, [s.ready, s.today, limit, from, spent]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }
 

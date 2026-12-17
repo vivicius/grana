@@ -5,6 +5,7 @@ import { useStore } from "../data/store.tsx";
 import { brl } from "../domain/money.ts";
 import { launchNote, notificationTx } from "../domain/notify.ts";
 import type { Tx } from "../domain/types.ts";
+import { pushDayLimit } from "./DayLimit.tsx";
 import { useToast } from "./kit.tsx";
 
 /** O mesmo aviso sem som que o robô manda (mesma "tag": se os dois mandarem, fica um só). */
@@ -48,6 +49,8 @@ export function NotificationInbox() {
       } else localStorage.removeItem(`grana:avisou:${it.id}`);
       s.remove("inbox", it.id);
     }
+    // a barra do limite vai junto com o aviso de "Lançado", sem esperar a tela redesenhar
+    if (added.length) pushDayLimit(s.settings.dayLimits, txs, s.today);
     if (added.length === 1) {
       const t = added[0];
       toast(`Do celular: ${t.name} ${brl(Math.abs(t.amount))} (${s.accById.get(t.accountId)?.name ?? ""})`, () => s.removeIds("txs", [t.id]));
