@@ -141,7 +141,7 @@ export function planPhone(d: PhoneData, today: string): { txs: Tx[]; removes: st
   for (const it of items) {
     const r = notificationTx(it, { accounts: d.accounts, rules: d.rules, categories: d.categories, txs });
     if (r.status === "revisar") {
-      notes.push({ key: `rev_${it.id}`, kind: "celular", silent: true, tag: `ntf_${it.id}`, url: "./#/importar", title: "Para revisar no Grana", body: `${it.title ?? ""}: ${it.text ?? ""}`.slice(0, 200) });
+      notes.push({ key: `rev_${it.id}`, kind: "celular", silent: true, tag: `ntf_${it.id}`, url: `./#/lancar/${encodeURIComponent(it.id)}`, title: "Para revisar no Grana", body: `${it.title ?? ""}: ${it.text ?? ""}`.slice(0, 200) });
       continue;
     }
     removes.push(it.id);

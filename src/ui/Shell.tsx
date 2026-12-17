@@ -3,6 +3,7 @@ import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useState
 import { useStore } from "../data/store.tsx";
 import { billStatus, instancesFor } from "../domain/bills.ts";
 import { monthOf } from "../domain/dates.ts";
+import { notificationPreset } from "../domain/notify.ts";
 import type { Tx } from "../domain/types.ts";
 import { Icon } from "./icons.tsx";
 import { SyncBadge } from "./kit.tsx";
@@ -54,18 +55,22 @@ export default function Shell() {
   const s = useStore();
   const [{ route, arg }, setLoc] = useState(parse);
   const [sheet, setSheet] = useState<{ preset?: TxPreset; tx?: Tx } | null>(null);
+  const [pending, setPending] = useState<string | null>(null); // notificação para revisar que pediu a tela de lançar
   useEffect(() => {
     addEventListener("keydown", onEnterKey);
     return () => removeEventListener("keydown", onEnterKey);
   }, []);
 
   useEffect(() => {
-    // "#/lancar" (atalho do ícone no Android) abre direto a tela de lançar
+    // "#/lancar" (atalho do ícone no Android) abre direto a tela de lançar;
+    // "#/lancar/<id>" (toque no aviso "Para revisar") abre já preenchida com aquela notificação
     const quick = () => {
       if (!location.hash.startsWith("#/lancar")) return false;
+      const id = decodeURIComponent(location.hash.replace(/^#\/lancar\/?/, ""));
       history.replaceState(null, "", "#/inicio");
       setLoc(parse());
-      setSheet({});
+      if (id) setPending(id);
+      else setSheet({});
       return true;
     };
     quick();
@@ -73,6 +78,15 @@ export default function Shell() {
     addEventListener("hashchange", on);
     return () => removeEventListener("hashchange", on);
   }, []);
+
+  // espera os dados chegarem para montar o lançamento da notificação
+  useEffect(() => {
+    if (!pending || !s.ready) return;
+    setPending(null);
+    const item = s.inbox.find((i) => i.id === pending && i.type === "notificacao");
+    if (item) setSheet({ preset: { ...notificationPreset(item, s), inboxId: item.id } });
+    else go("importar"); // já foi resolvida (em outro aparelho, por exemplo)
+  }, [pending, s.ready, s.inbox]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // tema: segue o sistema ou o que ele escolheu
   useEffect(() => {

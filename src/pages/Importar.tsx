@@ -11,7 +11,7 @@ import { Icon } from "../ui/icons.tsx";
 import { CategoryDropdown } from "../ui/categories.tsx";
 import { AccountSelect, Amount, Empty, useToast } from "../ui/kit.tsx";
 import { go, useUi } from "../ui/Shell.tsx";
-import { parseBRL } from "../domain/money.ts";
+import { notificationPreset } from "../domain/notify.ts";
 
 interface Loaded { fileName: string; kind: "conta" | "cartao" | "desconhecido"; rows: ParsedRow[]; inboxId?: string }
 interface RowState { include: boolean; categoryId: string | null; remember: boolean; peer?: string; touched: boolean }
@@ -65,13 +65,11 @@ export default function Importar() {
           <p className="muted small" style={{ marginTop: 0 }}>Notificações do Nubank que mexem em dinheiro mas que eu não lanço sozinho (fatura, caixinha, investimento, estorno) ou não entendi.</p>
           <ul className="list">
             {doCelular.map((x) => {
-              const v = /R\$\s*([\d.]+,\d{2})/.exec(x.text ?? "")?.[1];
-              const cents = v ? parseBRL(v) : null;
               return (
                 <li key={x.id} className="item">
                   <span className="cat-dot c-azul"><Icon name="Bell" size={16} /></span>
                   <span className="name"><b>{x.title || "Notificação"}</b><span>{x.text}{x.createdAt ? ` · ${new Date(x.createdAt < 1e12 ? x.createdAt * 1000 : x.createdAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : ""}</span></span>
-                  <button className="btn sm" onClick={() => { s.remove("inbox", x.id); openTx({ amount: cents, kind: /receb/i.test(`${x.title} ${x.text}`) ? "receita" : "despesa" }); }}>Lançar</button>
+                  <button className="btn sm" onClick={() => openTx({ ...notificationPreset(x, s), inboxId: x.id })}>Lançar</button>
                   <button className="icon-btn sm" aria-label="Descartar" onClick={() => s.remove("inbox", x.id)}><Icon name="X" size={15} /></button>
                 </li>
               );

@@ -51,6 +51,28 @@ export function parseNubank(title: string, text: string): NotifParse | "ignorar"
   return null;
 }
 
+/** Rascunho de lançamento para uma notificação que ficou para revisar (abre a tela de lançar já preenchida).
+ *  Categoria: a da regra, ou a do mesmo nome da última vez, e na falta delas Alimentação (gasto). */
+export function notificationPreset(item: InboxItem, ctx: NotifCtx): {
+  kind: "despesa" | "receita"; amount: number | null; accountId?: string; name: string; date: string; categoryId: string | null;
+} {
+  const n = normalize(`${item.title ?? ""}. ${item.text ?? ""}`);
+  const p = parseNubank(item.title ?? "", item.text ?? "");
+  const m = MONEY.exec(n);
+  const kind = p && p !== "ignorar" ? p.kind : /RECEB|ESTORN|DEVOLV|RESGAT/.test(n) ? "receita" : "despesa";
+  const amount = p && p !== "ignorar" ? p.amount : m ? parseBRL(m[1]) : null;
+  const on = p && p !== "ignorar" ? p.on : kind === "receita" ? "conta" : /CARTAO|CREDITO|FATURA/.test(n) ? "cartao" : "conta";
+  const accountId = ctx.accounts.find((a) => a.type === on && !a.archived)?.id;
+  const party = p && p !== "ignorar" ? p.party : "";
+  const rule = party ? matchRule(ctx.rules, party, kind === "despesa" ? -(amount ?? 0) : amount ?? 0) : null;
+  const name = rule?.name || (party ? cleanName(party) : "");
+  const usable = (id: string | null | undefined) => id && ctx.categories.some((c) => c.id === id && c.kind === kind) ? id : null;
+  const food = ctx.categories.find((c) => c.kind === "despesa" && (c.id === "alimentacao" || normalize(c.name).startsWith("ALIMENT")))?.id ?? null;
+  const categoryId = usable(rule?.categoryId) ?? (name ? categoryForName(name, ctx.txs, ctx.categories, kind) : null) ?? (kind === "despesa" ? food : null);
+  const when = item.createdAt < 1e12 ? item.createdAt * 1000 : item.createdAt;
+  return { kind, amount: amount && amount > 0 ? amount : null, accountId, name, date: today(new Date(when || Date.now())), categoryId };
+}
+
 /** Texto do aviso "lançado" (o celular avisa sem som). */
 export function launchNote(tx: Tx, accName: string, catName: string | null): { title: string; body: string } {
   const v = brl(Math.abs(tx.amount));

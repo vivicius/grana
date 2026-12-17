@@ -100,3 +100,17 @@ Deno.test("robô: lança, tira da caixa, avisa sem som e manda a barra do limite
   const later = planPhone({ accounts, txs: [], rules, categories: cats, inbox, settings: { theme: "auto", dayLimits: { [today]: { cents: 10000, from: 9e15 } } } }, today);
   assertEquals(later.notes.some((n) => n.tag === "limite-dia"), false);
 });
+
+Deno.test("notificação para revisar vira rascunho de lançamento, com Alimentação de padrão", async () => {
+  const { notificationPreset } = await import("../src/domain/notify.ts");
+  const ctx = { accounts, rules, categories: cats, txs: [] };
+  const fatura = notificationPreset(item("ntf_20", "Fatura", "Pagamento de R$ 45,90 na fatura do cartão."), ctx);
+  assertEquals([fatura.kind, fatura.amount, fatura.accountId, fatura.categoryId], ["despesa", 4590, "cartao", "ali"]);
+  const estorno = notificationPreset(item("ntf_21", "Estorno", "Estorno de R$ 12,00 recebido."), ctx);
+  assertEquals([estorno.kind, estorno.amount, estorno.accountId, estorno.categoryId], ["receita", 1200, "conta", null]);
+  // compra que o leitor entende: a regra manda na categoria
+  const regra = notificationPreset(item("ntf_22", "Compra aprovada", "Compra de R$ 9,50 APROVADA em LANCHONETE EXEMPLO para o cartão."), ctx);
+  assertEquals([regra.name, regra.categoryId, regra.amount], ["RU", "ali", 950]);
+  const uber = notificationPreset(item("ntf_23", "Compra aprovada", "Compra de R$ 20,00 APROVADA em UBER *TRIP para o cartão."), ctx);
+  assertEquals(uber.categoryId, "uber"); // categoria de mesmo nome ganha da Alimentação
+});

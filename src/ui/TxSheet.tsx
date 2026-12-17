@@ -19,6 +19,8 @@ export interface TxPreset {
   name?: string;
   amount?: number | null;
   source?: Tx["source"];
+  date?: string;
+  inboxId?: string; // veio de uma notificação para revisar: sai da caixa quando salvar
 }
 
 type Kind = "despesa" | "receita" | "transferencia";
@@ -37,7 +39,7 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
   const [cat, setCat] = useState<string | null>(tx?.categoryId ?? preset?.categoryId ?? null);
   const [acc, setAcc] = useState(tx?.accountId ?? preset?.accountId ?? (kind === "receita" ? conta : cartao));
   const [to, setTo] = useState(tx?.peerAccountId ?? preset?.toAccountId ?? usable.find((a) => a.id !== (preset?.accountId ?? conta))?.id ?? "");
-  const [date, setDate] = useState(tx?.date ?? s.today);
+  const [date, setDate] = useState(tx?.date ?? preset?.date ?? s.today);
   const [parcelas, setParcelas] = useState(1);
   const [note, setNote] = useState(tx?.note ?? "");
   const [remember, setRemember] = useState(false);
@@ -84,6 +86,7 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
     let ids: string[];
     if (isTransfer) ids = s.transfer({ from: acc, to, amount: cents, date, name: name.trim() || undefined });
     else ids = s.addTx({ date, amount: kind === "receita" ? cents : -cents, accountId: acc, kind, categoryId: cat, name: label, note: note.trim() || undefined, installments: canSplit ? parcelas : 1, source: preset?.source });
+    if (preset?.inboxId) s.remove("inbox", preset.inboxId);
     toast(`${label}: ${brl(cents)}${parcelas > 1 && canSplit ? ` em ${parcelas}×` : ""}`, () => s.removeIds("txs", ids));
     onClose();
   }

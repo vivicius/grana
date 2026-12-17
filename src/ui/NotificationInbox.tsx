@@ -35,7 +35,7 @@ export function NotificationInbox() {
         const key = `grana:avisou:${it.id}`;
         if (!localStorage.getItem(key)) {
           localStorage.setItem(key, "1");
-          phoneNotice(`ntf_${it.id}`, "Para revisar no Grana", `${it.title ?? ""}: ${it.text ?? ""}`.slice(0, 200), "./#/importar");
+          phoneNotice(`ntf_${it.id}`, "Para revisar no Grana", `${it.title ?? ""}: ${it.text ?? ""}`.slice(0, 200), `./#/lancar/${encodeURIComponent(it.id)}`);
         }
         continue;
       }
