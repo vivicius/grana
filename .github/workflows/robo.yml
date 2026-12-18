@@ -21,8 +21,10 @@ permissions:
   contents: read
   id-token: write # para pedir ao Google um acesso temporário (sem chave guardada em lugar nenhum)
 
+# Um de cada tipo por vez; tipos diferentes não se atrapalham. O "celular" de 5 em 5 min e o que o MacroDroid chama na hora
+# (workflow_dispatch com job=celular) são o mesmo tipo: várias notificações juntas viram uma rodada e uma na fila, que lê tudo.
 concurrency:
-  group: robo-${{ github.event.schedule || github.event.inputs.job }} # um de cada tipo por vez; tipos diferentes não se atrapalham
+  group: robo-${{ github.event.inputs.job || (github.event.schedule == '*/5 * * * *' && 'celular') || (github.event.schedule == '40 2 * * *' && 'daily') || 'market' }}
   cancel-in-progress: false
 
 jobs:

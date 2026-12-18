@@ -57,6 +57,7 @@ deno task icons    # refaz os ícones
 
 - **A cada 30 min:** Bitcoin (CoinGecko), dólar, CDI, Selic, IPCA (Banco Central), medo e ganância, cotações e manchetes. Avisa se o Bitcoin mexer mais que o limite escolhido.
 - **23:40:** rendimento do CDI nas caixinhas (repõe até 10 dias se o GitHub pular algum), débito automático (ou aviso de saldo baixo), variação do Bitcoin e das ações, lembrete de conta que vence amanhã, limite de categoria.
+- **Notificações do celular:** de 5 em 5 min no papel (o GitHub atrasa ou pula muito) e **na hora**, quando o MacroDroid chama o robô logo depois de mandar a notificação: `POST https://api.github.com/repos/vivicius/grana/actions/workflows/robo.yml/dispatches` com o corpo `{"ref":"main","inputs":{"job":"celular"}}` (resposta 204 = ok). A chave fica só no MacroDroid: token *fine-grained* do GitHub só deste repositório e só com *Actions: Read and write*. Ela só consegue mandar o robô rodar: não lê nem muda o código e não chega no Firebase. O GitHub avisa por e-mail antes de ela vencer; aí é gerar outra igual e trocar no MacroDroid.
 - Para testar sem gravar nada: *Actions* › *Robô* › *Run workflow* › marque "Só mostrar".
 - O GitHub desliga agendamentos de repositório parado há 60 dias. Se o painel parar, entre em *Actions* e reative.
 
