@@ -1,7 +1,7 @@
 // Estado do app: tudo que vem do banco + números derivados + ações. Nenhum saldo é gravado.
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { balanceOf, marketValue } from "../domain/balances.ts";
-import { billTxId, payBillTx } from "../domain/bills.ts";
+import { billTxId, chargeForBill, payBillTx } from "../domain/bills.ts";
 import { addMonths, today as todayFn } from "../domain/dates.ts";
 import { finalizeImport } from "../domain/importer.ts";
 import { splitCents } from "../domain/money.ts";
@@ -51,7 +51,8 @@ export interface Store extends Collections {
   saveTx: (t: Tx) => void;
   deleteTx: (t: Tx) => void;
   transfer: (a: { from: string; to: string; amount: number; date: string; name?: string; invoiceMonth?: string }) => string[];
-  toggleBill: (inst: BillInstance, bill: Bill | undefined, amount?: number | null, by?: "pai" | "fora") => void;
+  /** Marca/desmarca. Ao marcar, devolve o lançamento que já existia e virou o pagamento (ex.: veio da notificação). */
+  toggleBill: (inst: BillInstance, bill: Bill | undefined, amount?: number | null, by?: "pai" | "fora") => Tx | null;
   setBillAmount: (inst: BillInstance, amount: number | null) => void;
   updateValue: (acc: Account, newValue: number) => void;
   importTxs: (chosen: Tx[], projections: Tx[], rules: Rule[]) => void;
@@ -217,15 +218,34 @@ export function StoreProvider({ repo, seed, children }: { repo: Repo; seed: bool
     const toggleBill: Store["toggleBill"] = (inst, bill, amount, by) => {
       if (inst.paid) {
         const ops: Op[] = [set("billInstances", { ...instRow(inst), paid: false, txId: null, paidBy: null })];
-        if (!inst.paidBy) ops.unshift({ op: "del", col: "txs", id: inst.txId ?? billTxId(inst.id) });
+        if (!inst.paidBy) {
+          const txId = inst.txId ?? billTxId(inst.id);
+          const own = cols.txs.find((t) => t.id === txId);
+          // o pagamento veio de fora (notificação, lançado à mão): o gasto aconteceu, então fica; só deixa de ser desta conta
+          if (own && txId !== billTxId(inst.id)) ops.push(set("txs", { ...own, billInstanceId: undefined }));
+          else ops.unshift({ op: "del", col: "txs", id: txId });
+        }
         w(ops);
-        return;
+        return null;
       }
       const withAmount = amount != null ? { ...inst, amount } : inst;
       // pago pelo pai (ou antes, por outro lugar): fica paga, mas nada sai do seu saldo
-      if (by) { w([set("billInstances", { ...instRow(withAmount), paid: true, txId: null, paidBy: by, autoDebitFailed: false })]); return; }
+      if (by) { w([set("billInstances", { ...instRow(withAmount), paid: true, txId: null, paidBy: by, autoDebitFailed: false })]); return null; }
+      // a cobrança já está lançada (veio pela notificação do banco): ela vira o pagamento, sem lançar de novo
+      const already = chargeForBill(withAmount, bill, cols.txs, cols.accounts);
+      if (already) {
+        const fromPhone = already.source === "notificacao"; // nome e categoria automáticos: ficam os da conta
+        const linked: Tx = {
+          ...already, billInstanceId: inst.id,
+          ...(fromPhone ? { name: inst.name ?? bill?.name ?? already.name } : {}),
+          categoryId: (fromPhone ? inst.categoryId ?? bill?.categoryId : null) ?? already.categoryId ?? inst.categoryId ?? bill?.categoryId ?? null,
+        };
+        w([set("txs", linked), set("billInstances", { ...instRow(withAmount), paid: true, txId: linked.id, autoDebitFailed: false })]);
+        return linked;
+      }
       const tx = payBillTx(withAmount, bill, today, now());
       w([set("txs", tx), set("billInstances", { ...instRow(withAmount), paid: true, txId: tx.id, autoDebitFailed: false })]);
+      return null;
     };
 
     const setBillAmount: Store["setBillAmount"] = (inst, amount) => {

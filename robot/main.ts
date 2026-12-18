@@ -74,14 +74,16 @@ try {
       .map((i) => ({ ...i, createdAt: i.createdAt ?? i.u ?? now }));
     console.log(`notificações do celular: ${inbox.length}`);
     if (inbox.length) {
-      const [accounts, txs, rules, categories] = await Promise.all([
+      const [accounts, txs, rules, categories, bills, billInstances] = await Promise.all([
         db.list<Account>(`${me}/accounts`), db.list<Tx>(`${me}/txs`), db.list<Rule>(`${me}/rules`), db.list<Category>(`${me}/categories`),
+        db.list<Bill>(`${me}/bills`), db.list<BillInstance>(`${me}/billInstances`),
       ]);
-      const plan = planPhone({ accounts, txs, rules, categories, inbox, settings }, today);
-      console.log(`lançados: ${plan.txs.length}, para revisar: ${inbox.length - plan.removes.length}`);
+      const plan = planPhone({ accounts, txs, rules, categories, inbox, settings, bills, billInstances }, today);
+      console.log(`lançados: ${plan.txs.length}, para revisar: ${inbox.length - plan.removes.length}, contas pagas: ${plan.bills.length}`);
       if (!dry) {
         await db.commit([
           ...plan.txs.map((t) => ({ path: `${me}/txs/${t.id}`, data: t as Tx & Record<string, unknown>, stamp: true })),
+          ...plan.bills.map((b) => ({ path: `${me}/billInstances/${b.id}`, data: b as BillInstance & Record<string, unknown>, stamp: true })),
           ...plan.removes.map((id) => ({ path: `${me}/inbox/${id}`, data: { del: true }, stamp: true })), // lápide, como o app faz
         ]);
       }

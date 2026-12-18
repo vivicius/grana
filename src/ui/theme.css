@@ -496,3 +496,9 @@ button.item:hover { background: color-mix(in srgb, var(--bg) 60%, transparent); 
 .banner.slim { padding: 8px 12px; border: var(--border-thin); font-size: 13px; text-align: left; }
 .banner.slim b { font-weight: 800; white-space: nowrap; }
 .lanc .card > div:first-child > .day-head { padding-top: 0; }
+
+/* Novo lançamento: Débito / Cartão na frente; "Outra conta" abre a lista */
+.pay-way + .select { margin-top: 8px; }
+/* "Lembrar" (aprende com a correção de uma notificação) */
+.row.learn { align-items: flex-start; line-height: 1.35; }
+.row.learn input { margin-top: 2px; flex: none; }

@@ -26,10 +26,11 @@ export function NotificationInbox() {
     const items = s.inbox.filter((i) => i.type === "notificacao" && !seen.current.has(i.id)).sort((a, b) => a.createdAt - b.createdAt);
     if (!items.length) return;
     const txs = [...s.txs];
+    let insts = s.billInstances;
     const added: Tx[] = [];
     for (const it of items) {
       seen.current.add(it.id);
-      const r = notificationTx(it, { accounts: s.accounts, rules: s.rules, categories: s.categories, txs });
+      const r = notificationTx(it, { accounts: s.accounts, rules: s.rules, categories: s.categories, txs, bills: s.bills, billInstances: insts });
       if (r.status === "revisar") {
         // fica em Importar > "Do celular" para você decidir; avisa uma vez só por aparelho
         const key = `grana:avisou:${it.id}`;
@@ -43,8 +44,12 @@ export function NotificationInbox() {
         s.upsert("txs", r.tx);
         txs.push(r.tx);
         added.push(r.tx);
+        if (r.billPaid) { // é a cobrança de uma conta fixa: a conta do mês fica paga com este lançamento
+          s.upsert("billInstances", r.billPaid);
+          insts = [...insts.filter((i) => i.id !== r.billPaid!.id), r.billPaid];
+        }
         const cat = r.tx.categoryId ? s.categories.find((c) => c.id === r.tx.categoryId)?.name ?? null : null;
-        const n = launchNote(r.tx, s.accById.get(r.tx.accountId)?.name ?? "", cat);
+        const n = launchNote(r.tx, s.accById.get(r.tx.accountId)?.name ?? "", cat, !!r.billPaid);
         phoneNotice(`ntf_${it.id}`, n.title, n.body, "./#/lancamentos");
       } else localStorage.removeItem(`grana:avisou:${it.id}`);
       s.remove("inbox", it.id);
@@ -57,6 +62,6 @@ export function NotificationInbox() {
     } else if (added.length > 1) {
       toast(`Do celular: ${added.length} lançamentos`, () => s.removeIds("txs", added.map((t) => t.id)));
     }
-  }, [s.ready, s.inbox, s.txs, s.accounts, s.rules, s.categories]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [s.ready, s.inbox, s.txs, s.accounts, s.rules, s.categories, s.bills, s.billInstances]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }

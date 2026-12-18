@@ -1,6 +1,6 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import { billStatus, instanceId, instancesFor, payBillTx, shouldAutoDebit } from "../src/domain/bills.ts";
-import type { Bill, BillInstance } from "../src/domain/types.ts";
+import type { Account, Bill, BillInstance, Tx } from "../src/domain/types.ts";
 
 const claude: Bill = { id: "claude", name: "Claude", amount: 11000, dueDay: 18, accountId: "conta", categoryId: "ass", autoDebit: true, active: true, icon: "x" };
 const luz: Bill = { id: "luz", name: "Luz", amount: null, dueDay: 28, accountId: "conta", categoryId: "luz", autoDebit: false, active: true, icon: "x" };
@@ -47,6 +47,22 @@ Deno.test("débito automático só com saldo e só no dia (ou depois)", () => {
   assertEquals(shouldAutoDebit(c, claude, 50000, "2026-12-17"), false);
   assertEquals(shouldAutoDebit({ ...c, paid: true }, claude, 50000, "2026-12-18"), false);
   assertEquals(shouldAutoDebit(instancesFor("2026-12", [luz], [])[0], { ...luz, autoDebit: true }, 50000, "2026-12-28"), false); // sem valor
+});
+
+Deno.test("marcar como paga uma conta que já foi cobrada (veio pela notificação) usa esse lançamento em vez de lançar outro", async () => {
+  const { chargeForBill } = await import("../src/domain/bills.ts");
+  const accounts = [{ id: "conta", type: "conta" }, { id: "cartao", type: "cartao" }] as Account[];
+  const [c] = instancesFor("2026-12", [claude], []); // vence dia 18, sai da conta
+  const ntf: Tx = {
+    id: "ntf_1", date: "2026-12-18", amount: -11000, accountId: "cartao", kind: "despesa", categoryId: null, name: "Claude.ai Subscription",
+    description: "Compra aprovada · Compra de R$ 110,00 APROVADA em CLAUDE.AI SUBSCRIPTION", status: "ok", source: "notificacao", createdAt: 1,
+  };
+  assertEquals(chargeForBill(c, claude, [ntf], accounts)?.id, "ntf_1");
+  assertEquals(chargeForBill(c, claude, [{ ...ntf, amount: -10990 }], accounts), null); // outro valor
+  assertEquals(chargeForBill(c, claude, [{ ...ntf, billInstanceId: "outra_2026-12" }], accounts), null); // já é de outra conta
+  assertEquals(chargeForBill(c, claude, [{ ...ntf, date: "2026-12-29" }], accounts), null); // longe do vencimento
+  assertEquals(chargeForBill(c, claude, [{ ...ntf, date: "2026-12-21", name: "Loja", description: "Loja" }], accounts), null); // 3 dias, cartão, sem o nome
+  assertEquals(chargeForBill(c, claude, [{ ...ntf, date: "2026-12-21" }], accounts)?.id, "ntf_1"); // 3 dias, com o nome
 });
 
 Deno.test("o que ainda sai da conta: só não pagas, só da conta pedida, sem valor conta à parte", async () => {

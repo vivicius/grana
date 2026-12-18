@@ -1,6 +1,7 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { notificationTx, parseNubank } from "../src/domain/notify.ts";
-import type { Account, Category, InboxItem, Rule, Tx } from "../src/domain/types.ts";
+import { instancesFor, payBillTx } from "../src/domain/bills.ts";
+import { learnFromNotification, notificationParty, notificationTx, parseNubank, partyPattern } from "../src/domain/notify.ts";
+import type { Account, Bill, BillInstance, Category, InboxItem, Rule, Tx } from "../src/domain/types.ts";
 
 // Formatos aproximados das notificações do Nubank (a ajustar com prints reais).
 Deno.test("compra no crédito vai para o cartão", () => {
@@ -103,6 +104,78 @@ Deno.test("robô: lança, tira da caixa, avisa sem som e manda a barra do limite
   // limite ligado depois da compra: a barra não conta ela e nem manda aviso
   const later = planPhone({ accounts, txs: [], rules, categories: cats, inbox, settings: { theme: "auto", dayLimits: { [today]: { cents: 10000, from: 9e15 } } } }, today);
   assertEquals(later.notes.some((n) => n.tag === "limite-dia"), false);
+});
+
+// conta fixa de R$ 110 que vence dia 15 e sai da conta corrente (a cobrança de verdade pode vir no cartão)
+const assin: Bill = { id: "assin", name: "Claude", amount: 11000, dueDay: 15, accountId: "conta", categoryId: "ali", autoDebit: true, active: true, icon: "x" };
+const dia = 86400_000;
+
+Deno.test("conta fixa: a notificação com o mesmo valor no dia do vencimento é o pagamento dela (não vira outro gasto)", () => {
+  const ctx = { accounts, rules, categories: cats, txs: [], bills: [assin], billInstances: [] };
+  const n = item("ntf_30", "Compra aprovada", "Compra de R$ 110,00 APROVADA em CLAUDE.AI SUBSCRIPTION para o cartão com final 1234.");
+  const r = notificationTx(n, ctx);
+  assertEquals(r.status, "lancar");
+  assertEquals([r.tx!.name, r.tx!.categoryId, r.tx!.accountId, r.tx!.billInstanceId], ["Claude", "ali", "cartao", "assin_2026-12"]);
+  assertEquals([r.billPaid?.id, r.billPaid?.paid, r.billPaid?.txId], ["assin_2026-12", true, "ntf_30"]);
+  // já marcada como paga na lista: a notificação é a mesma cobrança, não lança de novo
+  const pay = payBillTx(instancesFor("2026-12", [assin], [])[0], assin, "2026-12-15", 1);
+  const paid: BillInstance = { id: "assin_2026-12", billId: "assin", month: "2026-12", paid: true, txId: pay.id };
+  assertEquals(notificationTx(n, { ...ctx, txs: [pay], billInstances: [paid] }).status, "repetida");
+  // no dia do vencimento vale mesmo sem o nome (R$ 110 no dia = a conta)
+  const sameDay = notificationTx(item("ntf_35", "Compra aprovada", "Compra de R$ 110,00 APROVADA em LOJA EXEMPLO para o cartão."), ctx);
+  assertEquals(sameDay.tx?.billInstanceId, "assin_2026-12");
+});
+
+Deno.test("conta fixa: outro valor, longe do vencimento ou de outro jeito e sem o nome não é a conta", () => {
+  const ctx = { accounts, rules, categories: cats, txs: [], bills: [assin], billInstances: [] };
+  const other = notificationTx(item("ntf_31", "Compra aprovada", "Compra de R$ 109,90 APROVADA em LOJA EXEMPLO para o cartão."), ctx);
+  assertEquals([other.status, other.tx?.billInstanceId, other.billPaid], ["lancar", undefined, undefined]);
+  const far = notificationTx(item("ntf_32", "Compra aprovada", "Compra de R$ 110,00 APROVADA em CLAUDE.AI SUBSCRIPTION para o cartão.", at + 10 * dia), ctx);
+  assertEquals(far.tx?.billInstanceId, undefined);
+  // 2 dias depois, no cartão (a conta sai da conta corrente) e sem o nome: pode ser qualquer compra de R$ 110
+  const twoDays = notificationTx(item("ntf_33", "Compra aprovada", "Compra de R$ 110,00 APROVADA em LOJA EXEMPLO para o cartão.", at + 2 * dia), ctx);
+  assertEquals(twoDays.tx?.billInstanceId, undefined);
+  // com o nome da conta no texto, até uma semana depois vale
+  const named = notificationTx(item("ntf_34", "Compra aprovada", "Compra de R$ 110,00 APROVADA em CLAUDE.AI SUBSCRIPTION para o cartão.", at + 5 * dia), ctx);
+  assertEquals(named.tx?.billInstanceId, "assin_2026-12");
+  // sem as contas no contexto, tudo como antes
+  assertEquals(notificationTx(item("ntf_36", "Compra aprovada", "Compra de R$ 110,00 APROVADA em LOJA EXEMPLO para o cartão."), { accounts, rules, categories: cats, txs: [] }).tx?.billInstanceId, undefined);
+});
+
+Deno.test("robô: a notificação da conta fixa marca a conta como paga, avisa, e a cobrança repetida não lança de novo", async () => {
+  const { planPhone } = await import("../robot/plan.ts");
+  const text = "Compra de R$ 110,00 APROVADA em CLAUDE.AI SUBSCRIPTION para o cartão.";
+  const inbox = [item("ntf_50", "Compra aprovada", text), item("ntf_51", "Compra aprovada", text, at + 3 * 3600_000)];
+  const p = planPhone({ accounts, txs: [], rules, categories: cats, inbox, settings: null, bills: [assin], billInstances: [] }, "2026-12-15");
+  assertEquals(p.txs.map((t) => [t.id, t.name, t.billInstanceId]), [["ntf_50", "Claude", "assin_2026-12"]]);
+  assertEquals(p.bills.map((b) => [b.id, b.paid, b.txId]), [["assin_2026-12", true, "ntf_50"]]);
+  assertEquals(p.removes, ["ntf_50", "ntf_51"]);
+  assertEquals(p.notes.map((n) => n.body), ["cartao · Alimentação · conta do mês paga"]);
+});
+
+Deno.test("aprende com a sua correção: as próximas notificações da mesma loja vêm com o seu nome e categoria", () => {
+  const ctx0 = { accounts, rules: [] as Rule[], categories: cats, txs: [] as Tx[] };
+  const nupay = (id: string, v: string, loja: string) => item(id, "Pagamento com NuPay aprovado", `R$ ${v} em 1x no crédito sem juros com NuPay APROVADO em ${loja}.`);
+  // lançamentos de antes do conserto do "1x"
+  const old = (id: string, v: string, loja: string): Tx => ({ ...notificationTx(nupay(id, v, loja), ctx0).tx!, name: "1x", categoryId: null });
+  const a = old("ntf_40", "15,94", "Uber"), b = old("ntf_41", "22,10", "Uber"), c = old("ntf_42", "50,00", "LOJA EXEMPLO");
+  assertEquals(notificationParty(a.description), "UBER");
+  assertEquals(partyPattern("PADARIA REAL 0123 *"), "PADARIA REAL");
+  const l = learnFromNotification(a, { name: "Uber", categoryId: "uber" }, [], [a, b, c], () => "r9")!;
+  assertEquals(l.rule, { id: "r9", pattern: "UBER", amount: null, name: "Uber", categoryId: "uber" });
+  assertEquals(l.also.map((t) => [t.id, t.name, t.categoryId]), [["ntf_41", "Uber", "uber"]]); // a outra do Uber; a da loja fica como está
+
+  // loja com número que muda (filial, pedido): a regra reconhece igual
+  const pad = notificationTx(item("ntf_44", "Compra aprovada", "Compra de R$ 8,00 APROVADA em PADARIA DO ZE 0042 para o cartão."), ctx0).tx!;
+  const lp = learnFromNotification(pad, { name: "Padaria", categoryId: "ali" }, [], [pad], () => "r10")!;
+  assertEquals(lp.rule.pattern, "PADARIA DO ZE");
+  const next = notificationTx(item("ntf_45", "Compra aprovada", "Compra de R$ 9,50 APROVADA em PADARIA DO ZE 0107 para o cartão."), { ...ctx0, rules: [lp.rule] }).tx!;
+  assertEquals([next.name, next.categoryId], ["Padaria", "ali"]);
+
+  // corrigir de novo atualiza a mesma regra; sem mudança, ou lançamento que não veio de notificação, não aprende nada
+  assertEquals(learnFromNotification(next, { name: "Padaria do Zé", categoryId: "ali" }, [lp.rule], [next], () => "r11")!.rule.id, "r10");
+  assertEquals(learnFromNotification(next, { name: next.name, categoryId: next.categoryId }, [lp.rule], [next], () => "r12"), null);
+  assertEquals(learnFromNotification({ ...next, source: "manual" }, { name: "X", categoryId: null }, [], [], () => "r13"), null);
 });
 
 Deno.test("notificação para revisar vira rascunho de lançamento, com Alimentação de padrão", async () => {

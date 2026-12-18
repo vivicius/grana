@@ -1,12 +1,13 @@
 // Notificações do Nubank que o celular manda (MacroDroid) viram lançamentos.
 // Os formatos variam; o leitor é tolerante e, na dúvida, deixa para você revisar em vez de lançar errado.
+import { billForCharge } from "./bills.ts";
 import { cleanName } from "./importer.ts";
 import { today } from "./dates.ts";
 import { categoryForName } from "./memory.ts";
 import { brl, parseBRL } from "./money.ts";
 import { matchRule } from "./rules.ts";
 import { normalize } from "./text.ts";
-import type { Account, Category, InboxItem, Rule, Tx } from "./types.ts";
+import type { Account, Bill, BillInstance, Category, InboxItem, Rule, Tx } from "./types.ts";
 
 export interface NotifParse { kind: "despesa" | "receita"; on: "cartao" | "conta"; amount: number; party: string }
 
@@ -74,16 +75,19 @@ export function notificationPreset(item: InboxItem, ctx: NotifCtx): {
 }
 
 /** Texto do aviso "lançado" (o celular avisa sem som). */
-export function launchNote(tx: Tx, accName: string, catName: string | null): { title: string; body: string } {
+export function launchNote(tx: Tx, accName: string, catName: string | null, billPaid = false): { title: string; body: string } {
   const v = brl(Math.abs(tx.amount));
   return {
     title: tx.kind === "receita" ? `Entrou: ${tx.name} ${v}` : `Lançado: ${tx.name} ${v}`,
-    body: `${accName} · ${catName ?? "sem categoria (toque para escolher)"}`,
+    body: `${accName} · ${catName ?? "sem categoria (toque para escolher)"}${billPaid ? " · conta do mês paga" : ""}`,
   };
 }
 
-export interface NotifCtx { accounts: Account[]; rules: Rule[]; categories: Category[]; txs: Tx[] }
-export type NotifResult = { status: "lancar"; tx: Tx; parsed: NotifParse } | { status: "repetida" | "revisar" | "ignorar"; tx?: undefined; parsed?: NotifParse };
+/** Contas fixas são opcionais: com elas, a cobrança de uma conta paga a conta em vez de virar outro gasto. */
+export interface NotifCtx { accounts: Account[]; rules: Rule[]; categories: Category[]; txs: Tx[]; bills?: Bill[]; billInstances?: BillInstance[] }
+export type NotifResult =
+  | { status: "lancar"; tx: Tx; parsed: NotifParse; billPaid?: BillInstance } // billPaid: a conta do mês, já marcada como paga (gravar junto)
+  | { status: "repetida" | "revisar" | "ignorar"; tx?: undefined; parsed?: NotifParse; billPaid?: undefined };
 
 const WINDOW = 10 * 60_000; // 10 min: a mesma compra avisada de novo, ou lançada à mão na hora
 
@@ -99,14 +103,56 @@ export function notificationTx(item: InboxItem, ctx: NotifCtx): NotifResult {
   const twin = ctx.txs.find((t) => t.id === id || (t.accountId === acc.id && t.amount === amount && t.status === "ok"
     && ["notificacao", "manual", "atalho"].includes(t.source) && Math.abs(t.createdAt - when) <= WINDOW));
   if (twin) return { status: "repetida", parsed: p };
+  const date = today(new Date(when));
+  // é a cobrança de uma conta fixa? já paga na lista = a mesma coisa (não lança); ainda aberta = este é o pagamento dela
+  const hit = p.kind === "despesa" && ctx.bills?.length
+    ? billForCharge({ amount: p.amount, date, accType: acc.type, text: `${item.title ?? ""} ${item.text ?? ""}` }, ctx.bills, ctx.billInstances ?? [], ctx.accounts)
+    : null;
+  if (hit?.inst.paid) return { status: "repetida", parsed: p };
   const rule = matchRule(ctx.rules, p.party, amount);
   const fallback = p.kind === "receita" ? "Pix recebido" : p.on === "conta" ? "Pix enviado" : "Compra no cartão";
-  const name = rule?.name || (p.party ? cleanName(p.party) : fallback);
+  const name = hit?.name || rule?.name || (p.party ? cleanName(p.party) : fallback);
   const description = `${item.title ?? ""} · ${item.text ?? ""}`.trim();
   const tx: Tx = {
-    id, date: today(new Date(when)), amount, accountId: acc.id, kind: p.kind,
-    categoryId: rule?.categoryId ?? categoryForName(name, ctx.txs, ctx.categories, p.kind),
+    id, date, amount, accountId: acc.id, kind: p.kind,
+    categoryId: (hit ? hit.inst.categoryId ?? hit.bill?.categoryId : null) ?? rule?.categoryId ?? categoryForName(name, ctx.txs, ctx.categories, p.kind),
     name, description, status: "ok", source: "notificacao", createdAt: when,
+    ...(hit ? { billInstanceId: hit.inst.id } : {}),
   };
+  if (hit) return { status: "lancar", tx, parsed: p, billPaid: { ...hit.inst, paid: true, txId: id, autoDebitFailed: false } };
   return { status: "lancar", tx, parsed: p };
+}
+
+// ── Aprender com as suas correções ────────────────────────────────────────────────────────────────────────
+
+/** A loja/pessoa de um lançamento que veio de notificação, lida de novo do texto guardado ("título · texto"). */
+export function notificationParty(description: string): string {
+  const i = description.indexOf(" · ");
+  const p = i >= 0 ? parseNubank(description.slice(0, i), description.slice(i + 3)) : parseNubank("", description);
+  return p && p !== "ignorar" ? p.party : "";
+}
+
+/** O trecho que a regra guarda para reconhecer a mesma loja/pessoa: sem números (filial, pedido), sem sobras nas pontas. */
+export function partyPattern(party: string): string {
+  return normalize(party).replace(/\d+/g, " ").replace(/\s+/g, " ").replace(/^[^A-Z]+|[^A-Z]+$/g, "").slice(0, 40);
+}
+
+/**
+ * Você trocou o nome ou a categoria de um lançamento que veio de notificação: devolve a regra para as próximas
+ * da mesma loja/pessoa (atualiza a que já existir) e os outros lançamentos dela que ainda estão como estava este.
+ * null = não tem o que aprender (não veio de notificação, não achou a loja, ou nada mudou).
+ */
+export function learnFromNotification(tx: Tx, next: { name: string; categoryId: string | null }, rules: Rule[], txs: Tx[], makeId: () => string): { rule: Rule; also: Tx[] } | null {
+  if (tx.source !== "notificacao" || (tx.kind !== "despesa" && tx.kind !== "receita")) return null;
+  const name = next.name.trim();
+  if (!name || (name === tx.name && next.categoryId === tx.categoryId)) return null;
+  const pattern = partyPattern(notificationParty(tx.description));
+  if (pattern.length < 2) return null;
+  const old = rules.find((r) => r.amount === null && normalize(r.pattern) === pattern);
+  const rule: Rule = { id: old?.id ?? makeId(), pattern, amount: null, name, categoryId: next.categoryId };
+  const also = txs
+    .filter((t) => t.id !== tx.id && t.source === "notificacao" && t.kind === tx.kind && t.name === tx.name && t.categoryId === tx.categoryId
+      && partyPattern(notificationParty(t.description)) === pattern)
+    .map((t) => ({ ...t, name, categoryId: next.categoryId }));
+  return { rule, also };
 }

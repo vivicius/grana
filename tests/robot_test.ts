@@ -41,6 +41,15 @@ Deno.test("débito automático sem saldo: marca a falha e avisa uma vez", () => 
   assertEquals(again.writes.filter((w) => w.col === "billInstances"), []);
 });
 
+Deno.test("débito automático: se a cobrança já veio pela notificação, só liga ela à conta (não cobra de novo)", () => {
+  const ntf: Tx = { id: "ntf_9", date: "2026-12-18", amount: -9900, accountId: "conta", kind: "despesa", categoryId: null, description: "x", name: "x", status: "ok", source: "notificacao", createdAt: 0 };
+  const r = planDaily(base({ market: null, txs: [...CARD_ITEMS, ntf] }), "2026-12-18", 1);
+  assertEquals(txWrites(r.writes).some((t) => t.id === "bill_bill_assinatura_2026-12"), false);
+  assertEquals(txWrites(r.writes).find((t) => t.id === "ntf_9")?.billInstanceId, "bill_assinatura_2026-12");
+  const inst = r.writes.find((w) => w.col === "billInstances")!.data;
+  assertEquals([inst.paid, inst.txId, inst.autoDebitFailed], [true, "ntf_9", false]);
+});
+
 Deno.test("débito automático com saldo: lança o pagamento com id fixo", () => {
   const pix: Tx = { id: "pix1", date: "2026-12-17", amount: 20000, accountId: "conta", kind: "receita", categoryId: null, description: "Pix", name: "Pix", status: "ok", source: "manual", createdAt: 0 };
   const r = planDaily(base({ market: null, txs: [...CARD_ITEMS, pix] }), "2026-12-18", 1);

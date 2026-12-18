@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { useStore } from "../data/store.tsx";
 import { suggestPattern } from "../domain/importer.ts";
 import { categoryForName, knownNames } from "../domain/memory.ts";
+import { learnFromNotification } from "../domain/notify.ts";
 import { normalize } from "../domain/text.ts";
 import { brl, splitCents } from "../domain/money.ts";
 import type { Tx } from "../domain/types.ts";
@@ -24,6 +25,7 @@ export interface TxPreset {
 }
 
 type Kind = "despesa" | "receita" | "transferencia";
+type Way = "conta" | "cartao" | "outra"; // gasto: no débito (conta), no cartão, ou outra conta (dinheiro, caixinha...)
 
 export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxPreset; onClose: () => void }) {
   const s = useStore();
@@ -32,12 +34,16 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
   const usable = s.accounts.filter((a) => !a.archived);
   const conta = usable.find((a) => a.type === "conta")?.id ?? usable[0]?.id ?? "";
   const cartao = usable.find((a) => a.type === "cartao")?.id ?? conta;
+  const debitId = usable.find((a) => a.type === "conta")?.id ?? "";
+  const cardId = usable.find((a) => a.type === "cartao")?.id ?? "";
+  const wayOf = (id: string): Way => (id && id === debitId ? "conta" : id && id === cardId ? "cartao" : "outra");
 
   const [kind, setKind] = useState<Kind>((tx?.kind as Kind) ?? preset?.kind ?? "despesa");
   const [value, setValue] = useState(centsToInput(tx?.amount ?? preset?.amount ?? null));
   const [name, setName] = useState(tx?.name ?? preset?.name ?? "");
   const [cat, setCat] = useState<string | null>(tx?.categoryId ?? preset?.categoryId ?? null);
   const [acc, setAcc] = useState(tx?.accountId ?? preset?.accountId ?? (kind === "receita" ? conta : cartao));
+  const [other, setOther] = useState(() => wayOf(acc) === "outra"); // abriu "Outra conta"
   const [to, setTo] = useState(tx?.peerAccountId ?? preset?.toAccountId ?? usable.find((a) => a.id !== (preset?.accountId ?? conta))?.id ?? "");
   const [date, setDate] = useState(tx?.date ?? preset?.date ?? s.today);
   const [parcelas, setParcelas] = useState(1);
@@ -69,17 +75,48 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
   const canSplit = !editing && kind === "despesa" && isCard;
   const isTransfer = kind === "transferencia";
   const ok = !!cents && !!acc && (!isTransfer || (to && to !== acc));
+  const label = name.trim() || (isTransfer ? "Transferência" : s.catById.get(cat ?? "")?.name ?? (kind === "receita" ? "Entrada" : "Gasto"));
+
+  // gasto: Débito ou Cartão na frente; o resto em "Outra conta"
+  const way: Way = other ? "outra" : wayOf(acc);
+  const wayOptions: [Way, string][] = [
+    ...(debitId ? [["conta", "Débito"] as [Way, string]] : []),
+    ...(cardId ? [["cartao", "Cartão"] as [Way, string]] : []),
+    ["outra", "Outra conta"],
+  ];
+  function pickWay(w: Way) {
+    setOther(w === "outra");
+    if (w !== "outra") setAcc(w === "conta" ? debitId : cardId);
+  }
+
+  // corrigiu nome/categoria de algo que veio da notificação: aprende para as próximas da mesma loja
+  const learn = useMemo(
+    () => (editing && tx && !isTransfer ? learnFromNotification(tx, { name: label, categoryId: cat }, s.rules, s.txs, newId) : null),
+    [editing, tx, isTransfer, label, cat, s.rules, s.txs],
+  );
+  const [learnOn, setLearnOn] = useState(true);
 
   function save() {
     if (!ok || !cents) return;
-    const label = name.trim() || (isTransfer ? "Transferência" : s.catById.get(cat ?? "")?.name ?? (kind === "receita" ? "Entrada" : "Gasto"));
     if (editing && tx) {
       const signed = tx.kind === "transferencia" ? Math.sign(tx.amount || -1) * cents : kind === "receita" ? cents : -cents;
       s.saveTx({ ...tx, kind: tx.kind === "transferencia" ? tx.kind : kind, amount: signed, name: label, categoryId: isTransfer ? null : cat, accountId: tx.kind === "transferencia" ? tx.accountId : acc, date, ...(note.trim() ? { note: note.trim() } : { note: undefined }) });
       if (remember && cat && tx.description) {
         s.upsert("rules", { id: newId(), pattern: suggestPattern(tx.description), amount: null, name: label, categoryId: cat });
       }
-      toast("Alterado");
+      if (learn && learnOn) {
+        const { rule, also } = learn;
+        const prevRule = s.rules.find((r) => r.id === rule.id) ?? null;
+        const before = s.txs.filter((t) => also.some((a) => a.id === t.id));
+        s.upsert("rules", rule);
+        for (const t of also) s.saveTx(t);
+        toast(`Alterado. Vou lembrar de “${rule.pattern}”${also.length ? ` e arrumei mais ${also.length}` : ""}`, () => {
+          s.saveTx(tx);
+          for (const t of before) s.saveTx(t);
+          if (prevRule) s.upsert("rules", prevRule);
+          else s.remove("rules", rule.id);
+        });
+      } else toast("Alterado");
       onClose();
       return;
     }
@@ -108,6 +145,12 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
             className={kind === "receita" ? "c-menta" : kind === "despesa" ? "c-salmao" : "c-azul"} />
         )}
         <MoneyInput value={value} onChange={setValue} autoFocus={!editing && !preset?.amount} />
+        {kind === "despesa" && (
+          <div className="field"><span>Pago com</span>
+            <Seg<Way> value={way} onChange={pickWay} options={wayOptions} className="pay-way" />
+            {way === "outra" && <AccountSelect accounts={s.accounts} value={acc} onChange={setAcc} />}
+          </div>
+        )}
         {canSplit && (
           <div className="field">
             <span>Parcelas</span>
@@ -131,18 +174,22 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
             <CategoryChips value={cat} onChange={pickCat} kind={kind === "receita" ? "receita" : "despesa"} />
           </div>
         )}
-        <div className="grid2">
-          <label className="field"><span>{isTransfer ? "De" : kind === "receita" ? "Entrou em" : "Pago com"}</span>
-            {editing && tx?.kind === "transferencia" ? <input className="input" disabled value={account?.name ?? ""} /> : <AccountSelect accounts={s.accounts} value={acc} onChange={setAcc} />}
-          </label>
-          {isTransfer ? (
-            <label className="field"><span>Para</span>
-              {editing ? <input className="input" disabled value={s.accById.get(to)?.name ?? ""} /> : <AccountSelect accounts={s.accounts} value={to} onChange={setTo} filter={(a) => a.id !== acc} />}
+        {kind === "despesa" ? (
+          <label className="field"><span>Data</span><input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+        ) : (
+          <div className="grid2">
+            <label className="field"><span>{isTransfer ? "De" : "Entrou em"}</span>
+              {editing && tx?.kind === "transferencia" ? <input className="input" disabled value={account?.name ?? ""} /> : <AccountSelect accounts={s.accounts} value={acc} onChange={setAcc} />}
             </label>
-          ) : (
-            <label className="field"><span>Data</span><input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
-          )}
-        </div>
+            {isTransfer ? (
+              <label className="field"><span>Para</span>
+                {editing ? <input className="input" disabled value={s.accById.get(to)?.name ?? ""} /> : <AccountSelect accounts={s.accounts} value={to} onChange={setTo} filter={(a) => a.id !== acc} />}
+              </label>
+            ) : (
+              <label className="field"><span>Data</span><input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+            )}
+          </div>
+        )}
         {isTransfer && <label className="field"><span>Data</span><input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>}
         {more ? (
           <label className="field"><span>Observação</span><textarea className="input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></label>
@@ -150,6 +197,13 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
           <button type="button" className="card-link" onClick={() => setMore(true)}><Icon name="Plus" size={14} /> Observação</button>
         )}
         {editing && tx?.description && tx.description !== tx.name && <p className="muted small" style={{ margin: 0 }}>No banco: {tx.description}</p>}
+        {learn && (
+          <label className="row small learn">
+            <input type="checkbox" checked={learnOn} onChange={(e) => setLearnOn(e.target.checked)} />
+            <span>Lembrar: as próximas notificações de “{learn.rule.pattern}” já vêm como <b>{label}</b>{cat ? ` · ${s.catById.get(cat)?.name ?? ""}` : ""}
+              {learn.also.length ? ` (e arrumo mais ${learn.also.length} que ${learn.also.length > 1 ? "estão" : "está"} como “${tx!.name}”)` : ""}</span>
+          </label>
+        )}
         {editing && tx?.source === "importacao" && cat && (
           <label className="row small"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Lembrar: próximos “{suggestPattern(tx.description)}” já vêm com esta categoria</label>
         )}

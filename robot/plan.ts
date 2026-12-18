@@ -1,7 +1,7 @@
 // O que o robô decide fazer, sem nenhum acesso à rede (por isso dá para testar).
 import type { Account, Bill, BillInstance, Category, Market, Settings, Tx } from "../src/domain/types.ts";
 import { balanceOf, monthSummary } from "../src/domain/balances.ts";
-import { amountOf, instancesFor, payBillTx, shouldAutoDebit } from "../src/domain/bills.ts";
+import { amountOf, chargeForBill, instancesFor, payBillTx, shouldAutoDebit } from "../src/domain/bills.ts";
 import { addDays, dayLabel, daysBetween, monthName, monthOf } from "../src/domain/dates.ts";
 import { limitStatus } from "../src/domain/limits.ts";
 import { brl } from "../src/domain/money.ts";
@@ -85,6 +85,13 @@ export function planDaily(d: Data, today: string, now: number): { writes: Write[
     const due = inst.dueDate ?? "";
 
     if (bill?.autoDebit && acc && due && due <= today) {
+      // a cobrança já veio (notificação do banco, lançada à mão): só liga ela à conta, sem cobrar de novo
+      const already = chargeForBill(inst, bill, txs, d.accounts);
+      if (already) {
+        addTx({ ...already, billInstanceId: inst.id });
+        writes.push({ col: "billInstances", data: { ...inst, paid: true, txId: already.id, autoDebitFailed: false } });
+        continue;
+      }
       if (shouldAutoDebit(inst, bill, bal, today)) {
         const tx: Tx = { ...payBillTx(inst, bill, today, now), source: "robo" };
         addTx(tx);
@@ -129,17 +136,22 @@ export function planDaily(d: Data, today: string, now: number): { writes: Write[
   return { writes, notes };
 }
 
-export interface PhoneData { accounts: Account[]; txs: Tx[]; rules: Rule[]; categories: Category[]; inbox: InboxItem[]; settings: Settings | null }
+export interface PhoneData {
+  accounts: Account[]; txs: Tx[]; rules: Rule[]; categories: Category[]; inbox: InboxItem[]; settings: Settings | null;
+  bills?: Bill[]; billInstances?: BillInstance[]; // a cobrança de uma conta fixa paga a conta (não vira outro gasto)
+}
 
 /** Notificações do Nubank que o celular mandou: vira lançamento, sai da caixa de entrada e avisa sem som. */
-export function planPhone(d: PhoneData, today: string): { txs: Tx[]; removes: string[]; notes: Note[] } {
+export function planPhone(d: PhoneData, today: string): { txs: Tx[]; removes: string[]; notes: Note[]; bills: BillInstance[] } {
   let txs = d.txs;
+  let insts = d.billInstances ?? [];
   const out: Tx[] = [];
   const removes: string[] = [];
   const notes: Note[] = [];
+  const paidBills: BillInstance[] = [];
   const items = d.inbox.filter((i) => i.type === "notificacao").sort((a, b) => a.createdAt - b.createdAt);
   for (const it of items) {
-    const r = notificationTx(it, { accounts: d.accounts, rules: d.rules, categories: d.categories, txs });
+    const r = notificationTx(it, { accounts: d.accounts, rules: d.rules, categories: d.categories, txs, bills: d.bills, billInstances: insts });
     if (r.status === "revisar") {
       notes.push({ key: `rev_${it.id}`, kind: "celular", silent: true, tag: `ntf_${it.id}`, url: `./#/lancar/${encodeURIComponent(it.id)}`, title: "Para revisar no Grana", body: `${it.title ?? ""}: ${it.text ?? ""}`.slice(0, 200) });
       continue;
@@ -148,16 +160,20 @@ export function planPhone(d: PhoneData, today: string): { txs: Tx[]; removes: st
     if (r.status !== "lancar") continue;
     out.push(r.tx);
     txs = [...txs, r.tx];
+    if (r.billPaid) {
+      paidBills.push(r.billPaid);
+      insts = [...insts.filter((i) => i.id !== r.billPaid!.id), r.billPaid];
+    }
     const acc = d.accounts.find((a) => a.id === r.tx.accountId)?.name ?? "";
     const cat = d.categories.find((c) => c.id === r.tx.categoryId)?.name ?? null;
-    notes.push({ key: `ok_${it.id}`, kind: "celular", silent: true, mark: false, tag: `ntf_${it.id}`, url: "./#/lancamentos", ...launchNote(r.tx, acc, cat) });
+    notes.push({ key: `ok_${it.id}`, kind: "celular", silent: true, mark: false, tag: `ntf_${it.id}`, url: "./#/lancamentos", ...launchNote(r.tx, acc, cat, !!r.billPaid) });
   }
   const limit = dayLimitOf(d.settings?.dayLimits, today);
   const last = out.filter((t) => t.date === today && t.kind === "despesa" && (limit?.from == null || t.createdAt >= limit.from)).pop();
   if (limit && last) {
     notes.push({ key: `limite_${last.id}`, kind: "celular", silent: true, mark: false, tag: DAY_LIMIT_TAG, url: "./#/inicio", ...dayLimitNote(daySpent(txs, today, limit.from), limit.cents) });
   }
-  return { txs: out, removes, notes };
+  return { txs: out, removes, notes, bills: paidBills };
 }
 
 export function planMarketNotes(market: Market, today: string): Note[] {
