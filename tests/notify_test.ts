@@ -11,6 +11,10 @@ Deno.test("compra no crédito vai para o cartão", () => {
 });
 
 Deno.test("compra no débito sai da conta", () => {
+  // NuPay: "em 1x" é a parcela, a loja vem depois de "APROVADO em"
+  assertEquals(parseNubank("Pagamento com NuPay aprovado", "R$ 15,94 em 1x no crédito sem juros com NuPay APROVADO em Uber."),
+    { kind: "despesa", on: "cartao", amount: 1594, party: "UBER" });
+  assertEquals((parseNubank("Pagamento com NuPay aprovado", "R$ 120,00 em 3x no crédito sem juros com NuPay APROVADO em LOJA EXEMPLO.") as { party: string }).party, "LOJA EXEMPLO");
   assertEquals(parseNubank("Compra no débito aprovada", "Compra de R$ 3,50 APROVADA em LANCHONETE EXEMPLO no débito."),
     { kind: "despesa", on: "conta", amount: 350, party: "LANCHONETE EXEMPLO" });
 });

@@ -46,7 +46,7 @@ export function parseNubank(title: string, text: string): NotifParse | "ignorar"
   if (/PIX NO CREDITO|PIX (NO|COM O) CARTAO/.test(n)) return { kind: "despesa", on: "cartao", amount, party: after(n, pos, /\bPARA\s+/) };
   if (pix && /ENVI|REALIZ|FEZ|PAGOU|PAGAMENTO/.test(n)) return { kind: "despesa", on: "conta", amount, party: after(n, pos, /\bPARA\s+/) };
   if (/COMPRA|APROVAD|NUPAY/.test(n)) {
-    return { kind: "despesa", on: /DEBITO/.test(n) ? "conta" : "cartao", amount, party: after(n, pos, /\b(?:APROVADA\s+)?(?:EM|NO ESTABELECIMENTO|NA LOJA)\s+/) };
+    return { kind: "despesa", on: /DEBITO/.test(n) ? "conta" : "cartao", amount, party: after(n, pos, /\b(?:APROVAD[AO]\s+)?(?:EM|NO ESTABELECIMENTO|NA LOJA)\s+(?!\d+\s*X\b)/) }; // "em 1x" é parcela, não a loja
   }
   return null;
 }
