@@ -33,7 +33,6 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
   const editing = !!tx;
   const usable = s.accounts.filter((a) => !a.archived);
   const conta = usable.find((a) => a.type === "conta")?.id ?? usable[0]?.id ?? "";
-  const cartao = usable.find((a) => a.type === "cartao")?.id ?? conta;
   const debitId = usable.find((a) => a.type === "conta")?.id ?? "";
   const cardId = usable.find((a) => a.type === "cartao")?.id ?? "";
   const wayOf = (id: string): Way => (id && id === debitId ? "conta" : id && id === cardId ? "cartao" : "outra");
@@ -42,7 +41,7 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
   const [value, setValue] = useState(centsToInput(tx?.amount ?? preset?.amount ?? null));
   const [name, setName] = useState(tx?.name ?? preset?.name ?? "");
   const [cat, setCat] = useState<string | null>(tx?.categoryId ?? preset?.categoryId ?? null);
-  const [acc, setAcc] = useState(tx?.accountId ?? preset?.accountId ?? (kind === "receita" ? conta : cartao));
+  const [acc, setAcc] = useState(tx?.accountId ?? preset?.accountId ?? conta); // padrão: débito (conta); cartão você escolhe
   const [other, setOther] = useState(() => wayOf(acc) === "outra"); // abriu "Outra conta"
   const [to, setTo] = useState(tx?.peerAccountId ?? preset?.toAccountId ?? usable.find((a) => a.id !== (preset?.accountId ?? conta))?.id ?? "");
   const [date, setDate] = useState(tx?.date ?? preset?.date ?? s.today);
