@@ -414,7 +414,7 @@ function Celular() {
             <button className="btn sm" onClick={() => copy(url, "Endereço")}><Icon name="Copy" size={15} /> Copiar endereço</button>
             <button className="btn sm" disabled={!body} onClick={() => copy(body, "Corpo")}><Icon name="Copy" size={15} /> Copiar corpo</button>
           </div>
-          <p className="muted tiny" style={{ margin: 0 }}>No corpo, troque <b>TITULO</b> e <b>TEXTO</b> pelo título e pelo texto da notificação, e <b>HORA</b> pela hora do sistema em segundos (pelo botão de texto mágico do MacroDroid).</p>
+          <p className="muted tiny" style={{ margin: 0 }}>No corpo, troque <b>TITULO</b> e <b>TEXTO</b> pelo título e pelo texto da notificação, e <b>HORA</b> pela hora do sistema em milissegundos (texto mágico do MacroDroid: um número enorme, tipo 1766166354123). Não use a hora do dia (14, 15...): ela se repete e o Grana recusa a notificação como já recebida.</p>
           <button className="btn sm ghost" style={{ alignSelf: "flex-start" }} onClick={() => (sure ? makeKey() : setSure(true))}>
             <Icon name="ArrowsClockwise" size={15} /> {sure ? "Trocar mesmo? O MacroDroid para até você colar o corpo novo" : "Trocar a chave"}
           </button>
