@@ -33,14 +33,16 @@ export class Firestore {
 
   /** Todos os documentos de uma coleção, sem os apagados (lápides). */
   async list<T>(path: string): Promise<T[]> {
-    const out: T[] = [];
+    return (await this.listAll(path)).filter((o) => !o.del) as T[];
+  }
+
+  /** Todos, com as lápides ({ del: true }) — para diagnóstico. */
+  async listAll(path: string): Promise<Record<string, unknown>[]> {
+    const out: Record<string, unknown>[] = [];
     let page = "";
     do {
       const d = await this.call("GET", `${this.root}/${path}?pageSize=1000${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`);
-      for (const doc of (d?.documents ?? []) as FsDoc[]) {
-        const o = rowOf(doc);
-        if (!o.del) out.push(o as T);
-      }
+      for (const doc of (d?.documents ?? []) as FsDoc[]) out.push(rowOf(doc));
       page = d?.nextPageToken ?? "";
     } while (page);
     return out;

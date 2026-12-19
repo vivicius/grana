@@ -68,6 +68,10 @@ try {
     if (!dry && writes.length) await db.commit(writes.map((w) => ({ path: `${me}/${w.col}/${w.data.id}`, data: w.data, stamp: true })));
     await notify(notes);
   } else if (job === "celular") {
+    // diagnóstico (só contagens, o registro é público): o que mexeu na caixa na última hora
+    const all = await db.listAll(`${me}/inbox`);
+    const lastHour = all.filter((o) => typeof o.u === "number" && (o.u as number) > now - 3600_000);
+    console.log(`caixa na última hora: ${lastHour.length} mexidas, ${lastHour.filter((o) => o.del).length} já tiradas (lançadas ou ignoradas)`);
     // o MacroDroid grava sem "createdAt": vale a hora em que chegou no servidor ("u")
     const inbox = (await db.list<InboxItem & { u?: number }>(`${me}/inbox`))
       .filter((i) => i.type === "notificacao")
