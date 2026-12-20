@@ -160,6 +160,7 @@ export function planPhone(d: PhoneData, today: string): { txs: Tx[]; removes: st
     if (r.status !== "lancar") continue;
     out.push(r.tx);
     txs = [...txs, r.tx];
+    if (r.peer) { out.push(r.peer); txs = [...txs, r.peer]; } // pagamento da fatura: a ponta do cartão
     if (r.billPaid) {
       paidBills.push(r.billPaid);
       insts = [...insts.filter((i) => i.id !== r.billPaid!.id), r.billPaid];

@@ -92,11 +92,11 @@ Deno.test("robô: lança, tira da caixa, avisa sem som e manda a barra do limite
     item("ntf_12", "Seu dinheiro rendeu", "Seu dinheiro rendeu R$ 0,93 hoje."),
   ];
   const p = planPhone({ accounts, txs: [], rules, categories: cats, inbox, settings: { theme: "auto", dayLimits: { [today]: 10000 } } }, today);
-  assertEquals(p.txs.map((t) => t.id), ["ntf_10"]);
-  assertEquals(p.removes, ["ntf_10", "ntf_12"]); // a fatura fica para revisar
+  assertEquals(p.txs.map((t) => t.id), ["ntf_10", "ntf_11", "ntf_11_e"]); // a fatura paga vira conta → cartão
+  assertEquals(p.removes, ["ntf_10", "ntf_11", "ntf_12"]);
   assertEquals(p.notes.map((n) => [n.key, n.title, n.silent, n.tag]), [
     ["ok_ntf_10", "Lançado: Uber R$ 17,93", true, "ntf_ntf_10"],
-    ["rev_ntf_11", "Para revisar no Grana", true, "ntf_ntf_11"],
+    ["ok_ntf_11", "Lançado: Pagamento da fatura R$ 300,00", true, "ntf_ntf_11"],
     ["limite_ntf_10", "Limite de hoje", true, "limite-dia"],
   ]);
   assertEquals(p.notes.find((n) => n.tag === "limite-dia")!.body, "▰▰▱▱▱▱▱▱▱▱ 18%\nR$ 17,93 de R$ 100,00 · sobra R$ 82,07");
@@ -190,4 +190,18 @@ Deno.test("notificação para revisar vira rascunho de lançamento, com Alimenta
   assertEquals([regra.name, regra.categoryId, regra.amount], ["RU", "ali", 950]);
   const uber = notificationPreset(item("ntf_23", "Compra aprovada", "Compra de R$ 20,00 APROVADA em UBER *TRIP para o cartão."), ctx);
   assertEquals(uber.categoryId, "uber"); // categoria de mesmo nome ganha da Alimentação
+});
+
+Deno.test("pagamento da fatura: sai da conta e entra no cartão (uma vez só)", () => {
+  const ctx = { accounts, rules, categories: cats, txs: [] as Tx[] };
+  const r = notificationTx(item("ntf_f1", "Nubank", "Recebemos seu pagamento no valor de R$ 450,00. Obrigado!"), ctx);
+  assertEquals(r.status, "lancar");
+  const [a, b] = [r.tx!, r.peer!];
+  assertEquals([a.kind, a.accountId, a.peerAccountId, a.amount, a.name, a.transferId], ["transferencia", "conta", "cartao", -45000, "Pagamento da fatura", "ntf_f1"]);
+  assertEquals([b.id, b.accountId, b.peerAccountId, b.amount, b.transferId], ["ntf_f1_e", "cartao", "conta", 45000, "ntf_f1"]);
+  // já lançado (à mão ou pelo extrato) dois dias depois: não repete
+  const byHand: Tx = { ...a, id: "m9_s", source: "manual", date: "2026-12-17", transferId: "m9" };
+  assertEquals(notificationTx(item("ntf_f2", "Nubank", "Recebemos seu pagamento no valor de R$ 450,00. Obrigado!"), { ...ctx, txs: [byHand] }).status, "repetida");
+  // outro pagamento qualquer (sem "fatura") não é a fatura
+  assertEquals(notificationTx(item("ntf_f3", "Pix", "Pagamento de R$ 30,00 realizado via Pix para FULANO."), ctx).tx?.kind, "despesa");
 });

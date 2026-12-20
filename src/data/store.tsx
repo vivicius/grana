@@ -198,7 +198,13 @@ export function StoreProvider({ repo, seed, children }: { repo: Repo; seed: bool
     const saveTx: Store["saveTx"] = (t) => {
       const ops: Op[] = [set("txs", t)];
       const peer = peerOf(t);
-      if (peer) ops.push(set("txs", { ...peer, date: t.date, amount: -t.amount, name: t.name, description: t.description }));
+      if (peer) {
+        // a outra ponta acompanha: mesma data e valor, e as contas trocadas (se mudou de conta, a fatura é recalculada)
+        const acc = t.peerAccountId ?? peer.accountId;
+        const moved = acc !== peer.accountId;
+        ops.push(set("txs", { ...peer, date: t.date, amount: -t.amount, name: t.name, description: t.description,
+          accountId: acc, peerAccountId: t.accountId, ...(moved ? { invoiceMonth: undefined } : {}) }));
+      }
       w(ops);
     };
 

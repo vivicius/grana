@@ -43,6 +43,7 @@ export function NotificationInbox() {
       if (r.status === "lancar") {
         s.upsert("txs", r.tx);
         txs.push(r.tx);
+        if (r.peer) { s.upsert("txs", r.peer); txs.push(r.peer); } // pagamento da fatura: a ponta do cartão
         added.push(r.tx);
         if (r.billPaid) { // é a cobrança de uma conta fixa: a conta do mês fica paga com este lançamento
           s.upsert("billInstances", r.billPaid);

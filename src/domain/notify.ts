@@ -79,19 +79,57 @@ export function launchNote(tx: Tx, accName: string, catName: string | null, bill
   const v = brl(Math.abs(tx.amount));
   return {
     title: tx.kind === "receita" ? `Entrou: ${tx.name} ${v}` : `Lançado: ${tx.name} ${v}`,
-    body: `${accName} · ${catName ?? "sem categoria (toque para escolher)"}${billPaid ? " · conta do mês paga" : ""}`,
+    body: tx.kind === "transferencia" ? `Saiu de ${accName} para a fatura do cartão`
+      : `${accName} · ${catName ?? "sem categoria (toque para escolher)"}${billPaid ? " · conta do mês paga" : ""}`,
   };
 }
 
 /** Contas fixas são opcionais: com elas, a cobrança de uma conta paga a conta em vez de virar outro gasto. */
 export interface NotifCtx { accounts: Account[]; rules: Rule[]; categories: Category[]; txs: Tx[]; bills?: Bill[]; billInstances?: BillInstance[] }
 export type NotifResult =
-  | { status: "lancar"; tx: Tx; parsed: NotifParse; billPaid?: BillInstance } // billPaid: a conta do mês, já marcada como paga (gravar junto)
-  | { status: "repetida" | "revisar" | "ignorar"; tx?: undefined; parsed?: NotifParse; billPaid?: undefined };
+  | { status: "lancar"; tx: Tx; parsed?: NotifParse; billPaid?: BillInstance; peer?: Tx } // billPaid: a conta do mês, já marcada como paga (gravar junto); peer: a outra ponta (pagamento da fatura)
+  | { status: "repetida" | "revisar" | "ignorar"; tx?: undefined; parsed?: NotifParse; billPaid?: undefined; peer?: undefined };
 
 const WINDOW = 10 * 60_000; // 10 min: a mesma compra avisada de novo, ou lançada à mão na hora
 
+// "Recebemos seu pagamento no valor de R$ 450,00" = você pagou a fatura: sai da conta, entra no cartão
+const INVOICE_PAID = /RECEBEMOS (O )?SEU PAGAMENTO|PAGAMENTO (DA FATURA |DE FATURA )?(FOI )?(RECEBIDO|CONFIRMADO|REALIZADO|EFETUADO)|FATURA (FOI )?PAGA\b/;
+
+/** Pagamento da fatura avisado pelo Nubank: valor em centavos, ou null se não é isso. */
+export function invoicePayment(title: string, text: string): number | null {
+  const n = normalize(`${title}. ${text}`);
+  if (!INVOICE_PAID.test(n) || /\bPIX\b|BOLETO|ESTORN|AGENDAD/.test(n)) return null;
+  // "pagamento realizado" sozinho pode ser qualquer conta: só vale com "fatura" ou o "recebemos seu pagamento" do cartão
+  if (!/FATURA|RECEBEMOS (O )?SEU PAGAMENTO/.test(n)) return null;
+  const m = MONEY.exec(n);
+  const v = m ? parseBRL(m[1]) ?? 0 : 0;
+  return v > 0 ? v : null;
+}
+
+const DAY = 86_400_000;
+
+function invoiceTx(item: InboxItem, ctx: NotifCtx, amount: number): NotifResult {
+  const from = ctx.accounts.find((a) => a.type === "conta" && !a.archived);
+  const to = ctx.accounts.find((a) => a.type === "cartao" && !a.archived);
+  if (!from || !to) return { status: "revisar" };
+  const id = item.id.startsWith("ntf_") ? item.id : `ntf_${item.id}`;
+  const when = item.createdAt < 1e12 ? item.createdAt * 1000 : item.createdAt;
+  const date = today(new Date(when));
+  // já lançado (à mão, pelo extrato ou pela fatura): mesmo valor da conta para o cartão, até 3 dias de distância
+  const twin = ctx.txs.find((t) => t.id === id || (t.kind === "transferencia" && t.status === "ok" && Math.abs(t.amount) === amount
+    && ((t.accountId === from.id && t.peerAccountId === to.id) || (t.accountId === to.id && t.peerAccountId === from.id))
+    && Math.abs(Date.parse(t.date) - Date.parse(date)) <= 3 * DAY));
+  if (twin) return { status: "repetida" };
+  const name = "Pagamento da fatura";
+  const common = { date, kind: "transferencia" as const, categoryId: null, name, description: `${item.title ?? ""} · ${item.text ?? ""}`.trim(), status: "ok" as const, source: "notificacao" as const, transferId: id, createdAt: when };
+  const tx: Tx = { ...common, id, accountId: from.id, peerAccountId: to.id, amount: -amount };
+  const peer: Tx = { ...common, id: `${id}_e`, accountId: to.id, peerAccountId: from.id, amount };
+  return { status: "lancar", tx, peer };
+}
+
 export function notificationTx(item: InboxItem, ctx: NotifCtx): NotifResult {
+  const paid = invoicePayment(item.title ?? "", item.text ?? "");
+  if (paid) return invoiceTx(item, ctx, paid);
   const p = parseNubank(item.title ?? "", item.text ?? "");
   if (p === "ignorar") return { status: "ignorar" };
   if (!p) return { status: "revisar" };

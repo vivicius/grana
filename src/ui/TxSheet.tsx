@@ -41,9 +41,11 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
   const [value, setValue] = useState(centsToInput(tx?.amount ?? preset?.amount ?? null));
   const [name, setName] = useState(tx?.name ?? preset?.name ?? "");
   const [cat, setCat] = useState<string | null>(tx?.categoryId ?? preset?.categoryId ?? null);
-  const [acc, setAcc] = useState(tx?.accountId ?? preset?.accountId ?? conta); // padrão: débito (conta); cartão você escolhe
+  // transferência aberta pela ponta que recebeu: "De" é a outra conta
+  const inSide = tx?.kind === "transferencia" && tx.amount > 0 && !!tx.peerAccountId;
+  const [acc, setAcc] = useState((inSide ? tx?.peerAccountId : tx?.accountId) ?? preset?.accountId ?? conta); // padrão: débito (conta); cartão você escolhe
   const [other, setOther] = useState(() => wayOf(acc) === "outra"); // abriu "Outra conta"
-  const [to, setTo] = useState(tx?.peerAccountId ?? preset?.toAccountId ?? usable.find((a) => a.id !== (preset?.accountId ?? conta))?.id ?? "");
+  const [to, setTo] = useState((inSide ? tx?.accountId : tx?.peerAccountId) ?? preset?.toAccountId ?? usable.find((a) => a.id !== (preset?.accountId ?? conta))?.id ?? "");
   const [date, setDate] = useState(tx?.date ?? preset?.date ?? s.today);
   const [parcelas, setParcelas] = useState(1);
   const [note, setNote] = useState(tx?.note ?? "");
@@ -99,7 +101,10 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
     if (!ok || !cents) return;
     if (editing && tx) {
       const signed = tx.kind === "transferencia" ? Math.sign(tx.amount || -1) * cents : kind === "receita" ? cents : -cents;
-      s.saveTx({ ...tx, kind: tx.kind === "transferencia" ? tx.kind : kind, amount: signed, name: label, categoryId: isTransfer ? null : cat, accountId: tx.kind === "transferencia" ? tx.accountId : acc, date, ...(note.trim() ? { note: note.trim() } : { note: undefined }) });
+      // transferência: as duas contas podem mudar (a ponta aberta fica na conta do lado dela)
+      const ends = tx.kind === "transferencia" ? (inSide ? { accountId: to, peerAccountId: acc } : { accountId: acc, peerAccountId: to }) : { accountId: acc };
+      const moved = ends.accountId !== tx.accountId;
+      s.saveTx({ ...tx, kind: tx.kind === "transferencia" ? tx.kind : kind, amount: signed, name: label, categoryId: isTransfer ? null : cat, ...ends, ...(moved ? { invoiceMonth: undefined } : {}), date, ...(note.trim() ? { note: note.trim() } : { note: undefined }) });
       if (remember && cat && tx.description) {
         s.upsert("rules", { id: newId(), pattern: suggestPattern(tx.description), amount: null, name: label, categoryId: cat });
       }
@@ -178,11 +183,11 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
         ) : (
           <div className="grid2">
             <label className="field"><span>{isTransfer ? "De" : "Entrou em"}</span>
-              {editing && tx?.kind === "transferencia" ? <input className="input" disabled value={account?.name ?? ""} /> : <AccountSelect accounts={s.accounts} value={acc} onChange={setAcc} />}
+              <AccountSelect accounts={s.accounts} value={acc} onChange={setAcc} />
             </label>
             {isTransfer ? (
               <label className="field"><span>Para</span>
-                {editing ? <input className="input" disabled value={s.accById.get(to)?.name ?? ""} /> : <AccountSelect accounts={s.accounts} value={to} onChange={setTo} filter={(a) => a.id !== acc} />}
+                <AccountSelect accounts={s.accounts} value={to} onChange={setTo} filter={(a) => a.id !== acc} />
               </label>
             ) : (
               <label className="field"><span>Data</span><input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
