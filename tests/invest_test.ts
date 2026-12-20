@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { assetPerf, netFlows, yieldByMonth } from "../src/domain/invest.ts";
+import { assetPerf, investedForGain, netFlows, yieldByMonth } from "../src/domain/invest.ts";
 import type { Account, Tx } from "../src/domain/types.ts";
 
 const cx: Account = { id: "cx", name: "Caixinha", type: "caixinha", icon: "PiggyBank", color: "menta", initial: 100000, initialDate: "2026-11-14", order: 0, cdiPct: 100 };
@@ -26,4 +26,13 @@ Deno.test("com o valor investido informado, o lucro conta desde a compra", () =>
 Deno.test("ação de antes do mês: lucro do mês fica sem saber", () => {
   const acao: Account = { ...cx, type: "acao", ticker: "X", qty: 10, initialDate: "2026-10-01" };
   assertEquals(assetPerf(acao, [], 95000, "2026-12-15").monthGain, null);
+});
+
+Deno.test("informar o prejuízo do app do banco: o lucro passa a ser ele, com aportes depois contando certo", () => {
+  const btc: Account = { ...cx, id: "cx", type: "cripto", qty: 0.01, initial: 219000, initialDate: "2026-12-01" };
+  const txs = [tx("a", "2026-12-05", 10000, "transferencia")]; // guardou R$ 100 depois do começo
+  const value = 275000;
+  const inv = investedForGain(btc, txs, value, -67300, "2026-12-20");
+  const p = assetPerf({ ...btc, invested: inv }, txs, value, "2026-12-20");
+  assertEquals([p.gain, p.sinceStart], [-67300, false]);
 });

@@ -2,13 +2,13 @@ import { useMemo, useState } from "react";
 import { useStore } from "../data/store.tsx";
 import { balanceOf } from "../domain/balances.ts";
 import { addDays, dayLabel, monthOf, monthShort, shiftMonth } from "../domain/dates.ts";
-import { type AssetPerf, assetPerf, INVEST_TYPES, yieldByMonth } from "../domain/invest.ts";
+import { type AssetPerf, assetPerf, INVEST_TYPES, investedForGain, yieldByMonth } from "../domain/invest.ts";
 import { brl, usd } from "../domain/money.ts";
 import type { Account } from "../domain/types.ts";
 import { Columns, LineChart, Pie, type PieSlice } from "../ui/charts.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { MoveSheet } from "../ui/MoveSheet.tsx";
-import { AccDot, Bar, centsOf, centsToInput, Money, MoneyInput, Sheet, useToast } from "../ui/kit.tsx";
+import { AccDot, Bar, centsOf, centsToInput, Money, MoneyInput, Seg, Sheet, useToast } from "../ui/kit.tsx";
 
 const GROUPS: [string, string][] = [["caixinha", "Caixinhas"], ["tesouro", "Tesouro Direto"], ["acao", "Ações e BDRs"], ["cripto", "Cripto"]];
 
@@ -82,7 +82,7 @@ export default function Investimentos() {
                 );
               })}
             </ul>
-            {anySinceStart && <p className="muted tiny" style={{ marginBottom: 0 }}>Sem o valor que você investiu, o lucro conta desde {dayLabel(accs.reduce((m, a) => (a.initialDate < m ? a.initialDate : m), s.today))}, quando o app começou. Informe em “Atualizar” para ver o lucro desde a compra.</p>}
+            {anySinceStart && <p className="muted tiny" style={{ marginBottom: 0 }}>Sem o valor que você investiu, o lucro conta desde {dayLabel(accs.reduce((m, a) => (a.initialDate < m ? a.initialDate : m), s.today))}, quando o app começou. Em “Atualizar”, informe o lucro ou prejuízo que o app do banco mostra para ver o resultado desde a compra.</p>}
           </section>
 
           {GROUPS.map(([type, label]) => {
@@ -154,15 +154,26 @@ function ValueSheet({ acc, onClose }: { acc: Account; onClose: () => void }) {
   const [qty, setQty] = useState(acc.qty != null ? String(acc.qty).replace(".", ",") : "");
   const [cdiPct, setCdiPct] = useState(acc.cdiPct != null ? String(acc.cdiPct).replace(".", ",") : "100");
   const [inv, setInv] = useState(centsToInput(acc.invested ?? null));
+  // o jeito fácil: o resultado que o app do banco mostra hoje (o investido sai dele)
+  const [how, setHow] = useState<"resultado" | "investido">(acc.invested == null ? "resultado" : "investido");
+  const [side, setSide] = useState<"lucro" | "prejuizo">("prejuizo");
+  const [res, setRes] = useState("");
   const priced = acc.type === "cripto" || (acc.type === "acao" && !!acc.ticker && !!s.market?.quotes?.[acc.ticker]);
   const cents = centsOf(v);
   const pctNum = Number(cdiPct.replace(",", "."));
   const pctOk = acc.type !== "caixinha" || (pctNum > 0 && pctNum <= 300);
   const save = () => {
     if (!pctOk) return;
-    const patch: Partial<Account> = { invested: centsOf(inv) ?? null };
+    const newQty = priced ? Number(qty.replace(",", ".")) || null : null;
+    // valor que vai valer depois de salvar (a quantidade pode ter mudado agora)
+    const after = priced ? (acc.qty && newQty ? Math.round((now * newQty) / acc.qty) : now) : cents ?? now;
+    const r = centsOf(res);
+    const invested = how === "resultado"
+      ? (r != null ? investedForGain(acc, s.txs, after, side === "lucro" ? r : -r, s.today) : acc.invested ?? null)
+      : centsOf(inv) ?? null;
+    const patch: Partial<Account> = { invested };
     if (acc.type === "caixinha") patch.cdiPct = pctNum;
-    if (priced) patch.qty = Number(qty.replace(",", ".")) || null;
+    if (priced) patch.qty = newQty;
     s.patch("accounts", acc.id, patch);
     if (!priced && cents != null && cents !== now) s.updateValue(acc, cents);
     toast("Salvo");
@@ -190,8 +201,21 @@ function ValueSheet({ acc, onClose }: { acc: Account; onClose: () => void }) {
             {!pctOk && <small className="neg">Use um número entre 1 e 300.</small>}
           </label>
         )}
-        <div className="field"><span>Quanto você investiu ao todo até {dayLabel(acc.initialDate)} (opcional)</span><MoneyInput value={inv} onChange={setInv} label="Valor investido" /></div>
-        <p className="muted tiny" style={{ margin: 0 }}>Com ele, o lucro conta desde a compra. Sem ele, desde que o app começou. Guardar e Pegar depois disso já entram sozinhos.</p>
+        <div className="field"><span>Lucro desde a compra (opcional)</span>
+          <Seg<"resultado" | "investido"> value={how} onChange={setHow} options={[["resultado", "Lucro ou prejuízo hoje"], ["investido", "Quanto investi"]]} />
+        </div>
+        {how === "resultado" ? (
+          <>
+            <Seg<"lucro" | "prejuizo"> value={side} onChange={setSide} options={[["lucro", "Lucro"], ["prejuizo", "Prejuízo"]]} />
+            <MoneyInput value={res} onChange={setRes} label={side === "lucro" ? "Lucro hoje" : "Prejuízo hoje"} />
+            <p className="muted tiny" style={{ margin: 0 }}>Copie do app do banco o resultado de hoje (o “rendimento” em reais). Daqui pra frente o lucro segue a cotação sozinho.</p>
+          </>
+        ) : (
+          <>
+            <div className="field"><span>Quanto você investiu ao todo até {dayLabel(acc.initialDate)}</span><MoneyInput value={inv} onChange={setInv} label="Valor investido" /></div>
+            <p className="muted tiny" style={{ margin: 0 }}>Com ele, o lucro conta desde a compra. Sem ele, desde que o app começou. Guardar e Pegar depois disso já entram sozinhos.</p>
+          </>
+        )}
         <button type="submit" className="btn primary" disabled={!pctOk}>Salvar</button>
       </form>
     </Sheet>

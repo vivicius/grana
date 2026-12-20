@@ -27,6 +27,11 @@ export interface AssetPerf {
   monthGain: number | null; // null = sem como saber (ação/cripto de antes do mês, sem histórico de cotação)
 }
 
+/** O "investido" que faz o lucro de hoje ser o que o app do banco mostra (lucro > 0, prejuízo < 0). */
+export function investedForGain(acc: Account, txs: Tx[], value: number, gain: number, today: string): number {
+  return value - gain - netFlows(acc, txs, "", today);
+}
+
 export function assetPerf(acc: Account, txs: Tx[], value: number, today: string): AssetPerf {
   const invested = (acc.invested ?? acc.initial) + netFlows(acc, txs, "", today);
   const gain = value - invested;
