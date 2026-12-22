@@ -170,7 +170,7 @@ export function SyncBadge({ sync, mode }: { sync: SyncState; mode: "firebase" | 
   if (sync.error) return <span className="sync err" title={sync.error}><Icon name="Warning" size={15} /> Erro</span>;
   if (!sync.online) return <span className="sync off" title="Sem internet: o que você lançar fica guardado e sobe sozinho depois"><Icon name="CloudSlash" size={15} /> Offline{sync.pending ? ` · ${sync.pending}` : ""}</span>;
   if (sync.pending) return <span className="sync wait"><Icon name="CloudArrowUp" size={15} /> Enviando {sync.pending}</span>;
-  return <span className="sync ok"><Icon name="CloudCheck" size={15} /> Em dia</span>;
+  return <span className="sync ok" title="Tudo salvo e em dia"><Icon name="CloudCheck" size={15} /> Em dia</span>;
 }
 
 // ---------- aviso com "desfazer" ----------

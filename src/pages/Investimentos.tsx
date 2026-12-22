@@ -136,7 +136,7 @@ function AssetRow({ acc, perf, onAct }: { acc: Account; perf: AssetPerf; onAct: 
         <span className="name"><b>{acc.name}</b><span>{detail}</span></span>
         <span className="amt"><Money cents={value} />{gain !== 0 && <small className={gain > 0 ? "pos" : "neg"}>{gain > 0 ? "▲ +" : "▼ −"}{brl(Math.abs(gain))} {perf.sinceStart ? "desde o início" : "de lucro"}</small>}</span>
         {acc.goal ? <div style={{ flexBasis: "100%", paddingLeft: 41 }}><Bar value={value} max={acc.goal} color={acc.color} /><span className="muted tiny">meta {brl(acc.goal)} · {Math.round((value / acc.goal) * 100)}%</span></div> : null}
-        <div className="row" style={{ flexBasis: "100%", paddingLeft: 41, gap: 6 }}>
+        <div className="row inv-acts">
           <button className="btn sm" onClick={() => onAct("guardar")}><Icon name="ArrowUpRight" size={14} /> Guardar</button>
           <button className="btn sm" onClick={() => onAct("resgatar")}><Icon name="ArrowDownLeft" size={14} /> Pegar</button>
           <button className="btn sm ghost" onClick={() => onAct("valor")}><Icon name="PencilSimple" size={14} /> Atualizar</button>

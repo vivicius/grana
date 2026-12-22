@@ -109,13 +109,20 @@ h3 { font-size: 16px; }
 .side { display: none; }
 .main { padding: 14px 14px calc(var(--nav-h) + 30px + var(--safe-b)); max-width: 1240px; margin: 0 auto; }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 14px; }
-.topbar h1 { font-size: 25px; }
+.topbar h1 { font-size: clamp(20px, 6.2vw, 25px); min-width: 0; }
+.topbar > .row { flex: none; }
+.topbar .sync { font-size: 0; gap: 0; padding: 6px; } /* no celular, só o ícone colorido: sobra espaço para o Mais */
+.top-more {
+  display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 11px; border: 2px solid var(--line); border-radius: 10px;
+  background: var(--card); color: inherit; font-size: 13px; font-weight: 800; text-decoration: none; box-shadow: 2px 2px 0 var(--shadow-c);
+}
+.top-more.on { background: var(--amarelo); color: var(--block-ink); }
 .logo { font: 400 25px/1 var(--head); display: flex; align-items: center; gap: 8px; }
 .logo-mark { width: 34px; height: 34px; border: var(--border); border-radius: 10px; background: var(--amarelo); color: var(--block-ink); display: grid; place-items: center; box-shadow: var(--shadow-sm); }
 
 .bottom-nav {
   position: fixed; z-index: 30; left: 10px; right: 10px; bottom: calc(10px + var(--safe-b));
-  height: var(--nav-h); display: grid; grid-template-columns: repeat(5, 1fr); align-items: center;
+  height: var(--nav-h); display: grid; grid-template-columns: .9fr 1.1fr 1fr .8fr 1.2fr; align-items: center; /* os dois lados somam igual: o + fica no meio */
   background: var(--card); border: var(--border); border-radius: 18px; box-shadow: var(--shadow);
 }
 .bottom-nav a, .bottom-nav button.navlink {
@@ -413,6 +420,11 @@ button.item:hover { background: color-mix(in srgb, var(--bg) 60%, transparent); 
 .inv-hero { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px 20px; }
 @media (min-width: 900px) { .inv-hero { grid-template-columns: 1.4fr 1fr 1fr 0.8fr; align-items: end; } }
 .inv-hero .kicker { margin: 0 0 2px; }
+.inv-acts { flex-basis: 100%; gap: 6px; padding-left: 41px; }
+@media (max-width: 899px) {
+  .inv-hero > :first-child { grid-column: 1 / -1; } /* o total numa linha só */
+  .inv-acts { padding-left: 0; }
+}
 .gain-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .gain-list li { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(60px, 1fr) 9.5rem; /* colunas fixas: as barras ficam alinhadas */ gap: 10px; align-items: center; font-size: 13.5px; }
 .gain-track { position: relative; height: 14px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 6%, transparent); }

@@ -7,7 +7,7 @@ import { NAV } from "../ui/Shell.tsx";
 import { Icon } from "../ui/icons.tsx";
 
 const COLORS: Record<string, string> = {
-  contas: "salmao", investimentos: "menta", mercado: "laranja", planejamento: "azul", importar: "lilas", aprender: "amarelo", ajustes: "areia",
+  contas: "salmao", mercado: "laranja", planejamento: "azul", importar: "lilas", aprender: "amarelo", ajustes: "areia",
 };
 
 export default function Mais() {

@@ -34,14 +34,17 @@ export const NAV: [Route, string, string][] = [
   ["inicio", "House", "Início"],
   ["lancamentos", "ListBullets", "Lançamentos"],
   ["cartao", "CreditCard", "Cartão"],
-  ["contas", "Receipt", "Contas a pagar"],
   ["investimentos", "PiggyBank", "Investimentos"],
+  ["contas", "Receipt", "Contas a pagar"],
   ["mercado", "CurrencyBtc", "Mercado"],
   ["planejamento", "ChartBar", "Planejamento"],
   ["importar", "UploadSimple", "Importar extrato"],
   ["aprender", "BookOpen", "Aprender"],
   ["ajustes", "Gear", "Ajustes"],
 ];
+
+/** O que fica na barra de baixo do celular; o resto está no Mais, no topo. */
+const BAR: Route[] = ["inicio", "lancamentos", "cartao", "investimentos"];
 
 const parse = (): { route: Route; arg: string | null } => {
   const [r, arg] = location.hash.replace(/^#\/?/, "").split("/");
@@ -169,7 +172,10 @@ export default function Shell() {
             {route === "inicio" ? <div className="logo"><span className="logo-mark"><Icon name="Coins" size={19} /></span> Grana</div> : <h1>{title}</h1>}
             <div className="row" style={{ gap: 8 }}>
               <SyncBadge sync={s.sync} mode={s.mode} />
-              <button className="icon-btn sm" onClick={themeNext} aria-label="Trocar tema"><Icon name={document.documentElement.dataset.theme === "dark" ? "Sun" : "Moon"} size={17} /></button>
+              {(route === "inicio" || route === "mais") && <button className="icon-btn sm" onClick={themeNext} aria-label="Trocar tema"><Icon name={document.documentElement.dataset.theme === "dark" ? "Sun" : "Moon"} size={17} /></button>}
+              <a href="#/mais" className={`top-more ${BAR.includes(route) ? "" : "on"}`} aria-current={route === "mais" ? "page" : undefined}>
+                <span className="nav-ico"><Icon name="SquaresFour" size={17} />{billsDue > 0 && <i className="dot" role="img" aria-label="tem conta vencendo ou atrasada" />}</span>Mais
+              </a>
             </div>
           </div>
           <MovedBanner />
@@ -185,9 +191,7 @@ export default function Shell() {
           <a href="#/lancamentos" className={route === "lancamentos" ? "on" : ""}><Icon name="ListBullets" size={22} />Lançamentos</a>
           <button className="plus" onClick={() => setSheet({})} aria-label="Lançar"><Icon name="Plus" size={30} /></button>
           <a href="#/cartao" className={route === "cartao" ? "on" : ""}><Icon name="CreditCard" size={22} />Cartão</a>
-          <a href="#/mais" className={!["inicio", "lancamentos", "cartao"].includes(route) ? "on" : ""}>
-            <span className="nav-ico"><Icon name="SquaresFour" size={22} />{billsDue > 0 && <i className="dot" />}</span>Mais
-          </a>
+          <a href="#/investimentos" className={route === "investimentos" ? "on" : ""}><Icon name="PiggyBank" size={22} />Investimentos</a>
         </nav>
       </div>
       {sheet && <TxSheet tx={sheet.tx} preset={sheet.preset} onClose={() => setSheet(null)} />}
