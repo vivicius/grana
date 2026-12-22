@@ -1,5 +1,5 @@
 // Moldura do app: menu lateral (PC), barra de baixo (celular), rotas e a folha de lançar.
-import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, Suspense, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useStore } from "../data/store.tsx";
 import { billStatus, instancesFor } from "../domain/bills.ts";
 import { monthOf } from "../domain/dates.ts";
@@ -12,19 +12,21 @@ import TxSheet, { type TxPreset } from "./TxSheet.tsx";
 import { onEnterKey } from "./enterSubmits.ts";
 import { NotificationInbox } from "./NotificationInbox.tsx";
 import { DayLimitWatcher } from "./DayLimit.tsx";
+import { ErrorBoundary } from "./ErrorBoundary.tsx";
+import { lazyPage, preloadPages } from "./pageLoad.ts";
 import { MovedBanner } from "./Moved.tsx";
 import Inicio from "../pages/Inicio.tsx";
 
-const Lancamentos = lazy(() => import("../pages/Lancamentos.tsx"));
-const Cartao = lazy(() => import("../pages/Cartao.tsx"));
-const Contas = lazy(() => import("../pages/Contas.tsx"));
-const Investimentos = lazy(() => import("../pages/Investimentos.tsx"));
-const Mercado = lazy(() => import("../pages/Mercado.tsx"));
-const Planejamento = lazy(() => import("../pages/Planejamento.tsx"));
-const Aprender = lazy(() => import("../pages/Aprender.tsx"));
-const Ajustes = lazy(() => import("../pages/Ajustes.tsx"));
-const Importar = lazy(() => import("../pages/Importar.tsx"));
-const Mais = lazy(() => import("../pages/Mais.tsx"));
+const Lancamentos = lazyPage(() => import("../pages/Lancamentos.tsx"));
+const Cartao = lazyPage(() => import("../pages/Cartao.tsx"));
+const Contas = lazyPage(() => import("../pages/Contas.tsx"));
+const Investimentos = lazyPage(() => import("../pages/Investimentos.tsx"));
+const Mercado = lazyPage(() => import("../pages/Mercado.tsx"));
+const Planejamento = lazyPage(() => import("../pages/Planejamento.tsx"));
+const Aprender = lazyPage(() => import("../pages/Aprender.tsx"));
+const Ajustes = lazyPage(() => import("../pages/Ajustes.tsx"));
+const Importar = lazyPage(() => import("../pages/Importar.tsx"));
+const Mais = lazyPage(() => import("../pages/Mais.tsx"));
 
 export type Route = "inicio" | "lancamentos" | "cartao" | "contas" | "investimentos" | "mercado" | "planejamento" | "aprender" | "ajustes" | "importar" | "mais";
 
@@ -79,6 +81,13 @@ export default function Shell() {
     addEventListener("hashchange", on);
     return () => removeEventListener("hashchange", on);
   }, []);
+
+  // com os dados na tela, baixa as outras páginas sem pressa
+  useEffect(() => {
+    if (!s.ready) return;
+    const t = setTimeout(preloadPages, 1500);
+    return () => clearTimeout(t);
+  }, [s.ready]);
 
   // espera os dados chegarem para montar o lançamento da notificação
   useEffect(() => {
@@ -168,7 +177,7 @@ export default function Shell() {
             <div className="banner c-lilas" style={{ marginBottom: 14 }}><Icon name="Info" /> Modo demonstração: os dados ficam só neste navegador até o Firebase ser configurado.</div>
           )}
           {s.sync.error && <div className="banner c-salmao" style={{ marginBottom: 14 }}><Icon name="Warning" /> {s.sync.error}</div>}
-          {!s.ready ? <p className="muted">Carregando…</p> : <Suspense fallback={<p className="muted">Abrindo…</p>}>{page}</Suspense>}
+          {!s.ready ? <p className="muted">Carregando…</p> : <ErrorBoundary key={route}><Suspense fallback={<p className="muted">Abrindo…</p>}>{page}</Suspense></ErrorBoundary>}
         </main>
 
         <nav className="bottom-nav" aria-label="Navegação">

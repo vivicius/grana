@@ -4,6 +4,7 @@ import "@fontsource/archivo-black/400.css";
 import "@fontsource-variable/inter";
 import "./ui/theme.css";
 import App from "./App.tsx";
+import { ErrorBoundary } from "./ui/ErrorBoundary.tsx";
 
 // tema salvo antes de desenhar (evita piscar branco no modo escuro)
 const t = localStorage.getItem("grana2:theme") ?? "auto";
@@ -15,7 +16,7 @@ if (window.top !== window.self) {
 } else {
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
-      <App />
+      <ErrorBoundary><App /></ErrorBoundary>
     </StrictMode>,
   );
 }
