@@ -1,6 +1,7 @@
-// Limite do dia: quanto ele pode gastar num dia (sair, por exemplo), somando tudo, de qualquer categoria e conta.
+// Limite do dia: quanto ele pode gastar num dia (sair, por exemplo), de qualquer categoria e conta, já tirando o que voltou.
 import { brl } from "./money.ts";
-import type { DayLimit, Tx } from "./types.ts";
+import { normalize } from "./text.ts";
+import type { Category, DayLimit, Tx } from "./types.ts";
 
 export const DAY_LIMIT_TAG = "limite-dia"; // a notificação do limite é uma só e vai sendo trocada
 
@@ -12,17 +13,30 @@ export function dayLimitOf(limits: Record<string, number | DayLimit> | undefined
   return l.cents > 0 ? l : null;
 }
 
-/** Quanto saiu no dia (centavos, positivo). Não conta transferência, conta paga, débito automático e rendimento.
- *  Com `from` (hora em que o limite foi ligado), só conta o que foi gasto dali em diante. */
-export function daySpent(txs: Tx[], date: string, from: number | null = null): number {
-  let sum = 0;
+/** O lançamento mexe no limite do dia? Gasto conta; entrada também (os amigos devolvendo a parte deles).
+ *  Ficam de fora: transferência, conta paga, débito automático, rendimento e dinheiro fixo (salário, mesada).
+ *  Com `from` (hora em que o limite foi ligado), só o que aconteceu dali em diante. */
+export function countsForDay(t: Tx, date: string, from: number | null, categories: Category[]): boolean {
+  if (t.date !== date || t.status !== "ok" || (t.kind !== "despesa" && t.kind !== "receita")) return false;
+  if (from != null && t.createdAt < from) return false;
+  if (t.source === "robo" || t.source === "conta") return false;
+  if (t.kind === "despesa") return true;
+  const cat = categories.find((c) => c.id === t.categoryId)?.name ?? "";
+  return !FIXED_INCOME.test(normalize(`${cat} ${t.name}`));
+}
+const FIXED_INCOME = /\b(SALARIO|MESADA|BOLSA|ESTAGIO|DECIMO TERCEIRO|FERIAS)\b/;
+
+export interface DayBalance { out: number; back: number; spent: number } // gastou, recebeu de volta, o que vale para o limite
+
+/** Balanço do dia (centavos): gastou 80 e voltaram 40 = 40. Nunca fica abaixo de zero. */
+export function dayBalance(txs: Tx[], date: string, from: number | null, categories: Category[]): DayBalance {
+  let out = 0, back = 0;
   for (const t of txs) {
-    if (t.date !== date || t.kind !== "despesa" || t.status !== "ok") continue;
-    if (from != null && t.createdAt < from) continue;
-    if (t.source === "robo" || t.source === "conta") continue;
-    sum -= t.amount;
+    if (!countsForDay(t, date, from, categories)) continue;
+    if (t.kind === "despesa") out -= t.amount;
+    else back += t.amount;
   }
-  return Math.max(0, sum);
+  return { out, back, spent: Math.max(0, out - back) };
 }
 
 /** "▰▰▰▰▰▰▱▱▱▱" */

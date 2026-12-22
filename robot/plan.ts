@@ -5,7 +5,7 @@ import { amountOf, chargeForBill, instancesFor, payBillTx, shouldAutoDebit } fro
 import { addDays, dayLabel, daysBetween, monthName, monthOf } from "../src/domain/dates.ts";
 import { limitStatus } from "../src/domain/limits.ts";
 import { brl } from "../src/domain/money.ts";
-import { DAY_LIMIT_TAG, daySpent, dayLimitNote, dayLimitOf } from "../src/domain/daylimit.ts";
+import { countsForDay, DAY_LIMIT_TAG, dayBalance, dayLimitNote, dayLimitOf } from "../src/domain/daylimit.ts";
 import { boletoNotice } from "../src/domain/boletos.ts";
 import { boletoNote, launchNote, notificationTx } from "../src/domain/notify.ts";
 import type { InboxItem, Rule } from "../src/domain/types.ts";
@@ -178,9 +178,9 @@ export function planPhone(d: PhoneData, today: string): { txs: Tx[]; removes: st
     notes.push({ key: `ok_${it.id}`, kind: "celular", silent: true, mark: false, tag: `ntf_${it.id}`, url: "./#/lancamentos", ...launchNote(r.tx, acc, cat, !!r.billPaid) });
   }
   const limit = dayLimitOf(d.settings?.dayLimits, today);
-  const last = out.filter((t) => t.date === today && t.kind === "despesa" && (limit?.from == null || t.createdAt >= limit.from)).pop();
+  const last = limit && out.filter((t) => countsForDay(t, today, limit.from, d.categories)).pop();
   if (limit && last) {
-    notes.push({ key: `limite_${last.id}`, kind: "celular", silent: true, mark: false, tag: DAY_LIMIT_TAG, url: "./#/inicio", ...dayLimitNote(daySpent(txs, today, limit.from), limit.cents) });
+    notes.push({ key: `limite_${last.id}`, kind: "celular", silent: true, mark: false, tag: DAY_LIMIT_TAG, url: "./#/inicio", ...dayLimitNote(dayBalance(txs, today, limit.from, d.categories).spent, limit.cents) });
   }
   return { txs: out, removes, notes, bills: changedBills };
 }

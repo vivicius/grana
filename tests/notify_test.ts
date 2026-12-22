@@ -104,6 +104,9 @@ Deno.test("robô: lança, tira da caixa, avisa sem som e manda a barra do limite
   // limite ligado depois da compra: a barra não conta ela e nem manda aviso
   const later = planPhone({ accounts, txs: [], rules, categories: cats, inbox, settings: { theme: "auto", dayLimits: { [today]: { cents: 10000, from: 9e15 } } } }, today);
   assertEquals(later.notes.some((n) => n.tag === "limite-dia"), false);
+  // o amigo devolveu a parte dele: a barra desce
+  const volta = planPhone({ accounts, txs: p.txs, rules, categories: cats, inbox: [item("ntf_13", "Transferência recebida", "Você recebeu uma transferência de R$ 10,00 de FULANO DE TAL.")], settings: { theme: "auto", dayLimits: { [today]: 10000 } } }, today);
+  assertEquals(volta.notes.find((n) => n.tag === "limite-dia")?.body, "▰▱▱▱▱▱▱▱▱▱ 8%\nR$ 7,93 de R$ 100,00 · sobra R$ 92,07");
 });
 
 // conta fixa de R$ 110 que vence dia 15 e sai da conta corrente (a cobrança de verdade pode vir no cartão)

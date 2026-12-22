@@ -2,9 +2,9 @@
 import { useEffect, useState } from "react";
 import { useStore } from "../data/store.tsx";
 import { addDays, longDay } from "../domain/dates.ts";
-import { DAY_LIMIT_TAG, dayLimitInfo, dayLimitNote, dayLimitOf, daySpent, setDayLimit } from "../domain/daylimit.ts";
+import { DAY_LIMIT_TAG, dayLimitInfo, dayLimitNote, dayLimitOf, dayBalance, setDayLimit } from "../domain/daylimit.ts";
 import { brl } from "../domain/money.ts";
-import type { Settings, Tx } from "../domain/types.ts";
+import type { Category, Settings, Tx } from "../domain/types.ts";
 import { Icon } from "./icons.tsx";
 import { Bar, centsOf, centsToInput, MoneyInput, Seg, Sheet, useToast } from "./kit.tsx";
 
@@ -23,10 +23,10 @@ async function showLimitNotification(title: string, body: string) {
 /** Atualiza a notificação da barra se o valor mudou (guarda o último mostrado, para não repetir).
  *  Chamado direto por quem lança, no mesmo passo: com o app em segundo plano o Android congela a página
  *  antes da tela redesenhar, então esperar o DayLimitWatcher deixava a barra parada até abrir o app. */
-export function pushDayLimit(dayLimits: Settings["dayLimits"], txs: Tx[], today: string) {
+export function pushDayLimit(dayLimits: Settings["dayLimits"], txs: Tx[], today: string, categories: Category[]) {
   const l = dayLimitOf(dayLimits, today);
   if (!l) return;
-  const spent = daySpent(txs, today, l.from);
+  const { spent } = dayBalance(txs, today, l.from, categories);
   const key = `grana:limite-dia:${today}`;
   const now = `${spent}/${l.cents}/${l.from ?? "dia"}`;
   if (localStorage.getItem(key) === now) return; // já mostrou este valor (o robô também manda quando a compra vem do celular)
@@ -41,9 +41,9 @@ export function DayLimitWatcher() {
   const l = dayLimitOf(s.settings.dayLimits, s.today);
   const limit = l?.cents ?? 0;
   const from = l?.from ?? null;
-  const spent = limit ? daySpent(s.txs, s.today, from) : 0;
+  const spent = limit ? dayBalance(s.txs, s.today, from, s.categories).spent : 0;
   useEffect(() => {
-    if (s.ready && limit) pushDayLimit(s.settings.dayLimits, s.txs, s.today);
+    if (s.ready && limit) pushDayLimit(s.settings.dayLimits, s.txs, s.today, s.categories);
   }, [s.ready, s.today, limit, from, spent]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }
@@ -55,7 +55,7 @@ export function DayLimitCard({ className = "" }: { className?: string }) {
   const l = dayLimitOf(s.settings.dayLimits, s.today);
   if (!l) return null;
   const limit = l.cents;
-  const spent = daySpent(s.txs, s.today, l.from);
+  const { out, back, spent } = dayBalance(s.txs, s.today, l.from, s.categories);
   const { pct, state, left } = dayLimitInfo(spent, limit);
   return (
     <section className={`card ${className}`} aria-label="Limite de hoje">
@@ -63,6 +63,7 @@ export function DayLimitCard({ className = "" }: { className?: string }) {
       <div className="between"><span><b className="big">{brl(spent)}</b> <span className="muted">de {brl(limit)}</span></span><b className={state === "passou" ? "neg" : ""}>{pct}%</b></div>
       <div style={{ margin: "8px 0 4px" }}><Bar value={spent} max={limit} state={state === "passou" ? "estourou" : state === "perto" ? "alerta" : undefined} color="menta" /></div>
       <div className="small">{left >= 0 ? <>Ainda pode gastar <b>{brl(left)}</b></> : <>Passou <b className="neg">{brl(-left)}</b> do limite</>}</div>
+      {back > 0 && <div className="muted small">Gastou {brl(out)} e voltaram {brl(back)}</div>}
       {edit && <DayLimitSheet onClose={() => setEdit(false)} />}
     </section>
   );
@@ -91,7 +92,7 @@ export function DayLimitSheet({ onClose }: { onClose: () => void }) {
   const cents = centsOf(v);
   const isToday = date === s.today;
   const keptFrom = isToday && cur?.from != null ? cur.from : null; // mudar o valor não zera o começo
-  const spentBefore = isToday ? daySpent(s.txs, s.today) - daySpent(s.txs, s.today, keptFrom ?? Date.now()) : 0;
+  const spentBefore = isToday ? dayBalance(s.txs, s.today, null, s.categories).out - dayBalance(s.txs, s.today, keptFrom ?? Date.now(), s.categories).out : 0;
 
   const save = async () => {
     if (!cents || cents <= 0) return;
@@ -111,7 +112,7 @@ export function DayLimitSheet({ onClose }: { onClose: () => void }) {
   return (
     <Sheet title="Limite do dia" onClose={onClose}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
-        <p className="muted small" style={{ margin: 0 }}>Quanto você pode gastar, somando tudo (conta e cartão, qualquer categoria). Conta paga e débito automático não entram. Conforme você gasta, a barra enche e eu aviso quando chegar perto.</p>
+        <p className="muted small" style={{ margin: 0 }}>Quanto você pode gastar, somando tudo (conta e cartão, qualquer categoria). Se um amigo te devolver a parte dele no mesmo dia, eu desconto. Conta paga, débito automático, salário e mesada não entram. Conforme você gasta, a barra enche e eu aviso quando chegar perto.</p>
         <Seg value={when} onChange={setWhen} options={[["hoje", "Hoje"], ["amanha", "Amanhã"], ["outro", "Outro dia"]]} />
         {when === "outro" && (
           <label className="field"><span>Dia</span><input className="input" type="date" min={s.today} value={other} onChange={(e) => e.target.value && setOther(e.target.value)} /></label>
