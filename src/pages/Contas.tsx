@@ -1,18 +1,17 @@
 import { useState } from "react";
 import { useStore, newId } from "../data/store.tsx";
 import { amountOf, billStatus, instancesFor } from "../domain/bills.ts";
-import { dayLabel, monthOf } from "../domain/dates.ts";
+import { monthOf } from "../domain/dates.ts";
 import { brl } from "../domain/money.ts";
-import { normalize } from "../domain/text.ts";
-import type { Bill, BillInstance, InboxItem } from "../domain/types.ts";
+import type { Bill, BillInstance } from "../domain/types.ts";
+import { BoletoList } from "../ui/BoletoList.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { CategoryDropdown } from "../ui/categories.tsx";
-import { AccountSelect, centsOf, centsToInput, Empty, MoneyInput, MonthNav, Sheet, useToast } from "../ui/kit.tsx";
+import { AccountSelect, centsOf, centsToInput, Empty, MoneyInput, MonthNav, Sheet } from "../ui/kit.tsx";
 import { BillRow } from "../ui/parts.tsx";
 
 export default function Contas() {
   const s = useStore();
-  const toast = useToast();
   const [month, setMonth] = useState(monthOf(s.today));
   const [edit, setEdit] = useState<Bill | "new" | null>(null);
   const [oneOff, setOneOff] = useState(false);
@@ -20,24 +19,6 @@ export default function Contas() {
   const total = list.reduce((a, i) => a + (amountOf(i, s.billById.get(i.billId ?? "")) ?? 0), 0);
   const paid = list.filter((i) => i.paid).reduce((a, i) => a + (amountOf(i, s.billById.get(i.billId ?? "")) ?? 0), 0);
   const late = list.filter((i) => billStatus(i, s.billById.get(i.billId ?? ""), s.today) === "atrasada").length;
-  const boletos = s.inbox.filter((i) => i.type === "boleto");
-
-  const applyBoleto = (item: InboxItem) => {
-    const name = item.payee ?? "Conta";
-    const m = item.dueDate ? monthOf(item.dueDate) : monthOf(s.today);
-    const match = s.bills.find((b) => normalize(name).includes(normalize(b.name)) || normalize(b.name).includes(normalize(name)));
-    if (match) {
-      const inst = instancesFor(m, s.bills, s.billInstances).find((i) => i.billId === match.id)!;
-      s.upsert("billInstances", { ...inst, amount: item.amount ?? inst.amount ?? null, ...(item.barcode ? { barcode: item.barcode } : {}), ...(item.pix ? { pix: item.pix } : {}), source: "claude" as const });
-    } else {
-      s.upsert("billInstances", {
-        id: `avulsa_${item.id}`, billId: null, month: m, name, amount: item.amount ?? null, dueDate: item.dueDate ?? undefined,
-        accountId: s.accounts.find((a) => a.type === "conta")?.id, categoryId: null, barcode: item.barcode ?? undefined, pix: item.pix ?? undefined, source: "claude" as const,
-      } satisfies BillInstance);
-    }
-    s.remove("inbox", item.id);
-    toast(match ? `${match.name}: valor do mês preenchido` : `${name} entrou na lista de ${dayLabel(item.dueDate ?? s.today)}`);
-  };
 
   return (
     <div className="stack">
@@ -50,21 +31,7 @@ export default function Contas() {
         </div>
       </div>
 
-      {boletos.length > 0 && (
-        <section className="card block c-azul">
-          <div className="card-head"><h2><Icon name="Sparkle" /> Achado no seu e-mail</h2></div>
-          <ul className="list">
-            {boletos.map((b) => (
-              <li key={b.id} className="item">
-                <span className="name"><b>{b.payee}</b><span>{b.dueDate ? `vence ${dayLabel(b.dueDate)}` : "sem vencimento"}{b.emailSubject ? ` · “${b.emailSubject}”` : ""}</span></span>
-                <span className="amt">{b.amount ? brl(b.amount) : "—"}</span>
-                <button className="btn sm" onClick={() => applyBoleto(b)}>Pôr na lista</button>
-                <button className="icon-btn sm" aria-label="Ignorar" onClick={() => s.remove("inbox", b.id)}><Icon name="X" size={15} /></button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <BoletoList />
 
       <div className="dash">
         <section className="card s7">
@@ -109,9 +76,11 @@ function BillSheet({ bill, onClose }: { bill: Bill | null; onClose: () => void }
   const [cat, setCat] = useState<string | null>(bill?.categoryId ?? null);
   const [auto, setAuto] = useState(bill?.autoDebit ?? false);
   const [active, setActive] = useState(bill?.active ?? true);
+  const [aliases, setAliases] = useState(bill?.aliases ?? []);
   const ok = name.trim() && (variable || centsOf(v)) && day >= 1 && day <= 31;
   const save = () => {
     s.upsert("bills", {
+      ...(bill ?? {}), aliases: aliases.length ? aliases : undefined,
       id: bill?.id ?? newId(), name: name.trim(), amount: variable ? null : centsOf(v), dueDay: day, accountId: acc, categoryId: cat,
       autoDebit: auto && !variable, active, icon: bill?.icon ?? (s.catById.get(cat ?? "")?.icon ?? "Receipt"),
     } satisfies Bill);
@@ -130,6 +99,11 @@ function BillSheet({ bill, onClose }: { bill: Bill | null; onClose: () => void }
         <label className="field"><span>Categoria</span><CategoryDropdown value={cat} onChange={setCat} kind="despesa" /></label>
         {!variable && <label className="row small"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Débito automático (o robô lança no fim do dia, se tiver saldo)</label>}
         {bill && <label className="row small"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Ativa</label>}
+        {aliases.length > 0 && (
+          <div className="field"><span>Boletos que reconheço como esta conta</span>
+            <div className="row wrap" style={{ gap: 6 }}>{aliases.map((a) => <button key={a} type="button" className="btn sm" aria-label={`Esquecer ${a}`} onClick={() => setAliases(aliases.filter((x) => x !== a))}>{a} <Icon name="X" size={13} /></button>)}</div>
+          </div>
+        )}
         <div className="row">
           {bill && <button className="btn danger" onClick={() => { s.remove("bills", bill.id); onClose(); }}><Icon name="Trash" size={17} /></button>}
           <button className="btn primary grow" disabled={!ok} onClick={save}>Salvar</button>

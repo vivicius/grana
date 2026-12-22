@@ -3,7 +3,10 @@
 import { useEffect, useRef } from "react";
 import { useStore } from "../data/store.tsx";
 import { brl } from "../domain/money.ts";
-import { launchNote, notificationTx } from "../domain/notify.ts";
+import { boletoNotice, placeBoleto } from "../domain/boletos.ts";
+import { boletoNote, launchNote, notificationTx } from "../domain/notify.ts";
+import { guessBill } from "../domain/payees.ts";
+import { emailBoleto } from "./BoletoList.tsx";
 import type { Tx } from "../domain/types.ts";
 import { pushDayLimit } from "./DayLimit.tsx";
 import { useToast } from "./kit.tsx";
@@ -36,9 +39,19 @@ export function NotificationInbox() {
         const key = `grana:avisou:${it.id}`;
         if (!localStorage.getItem(key)) {
           localStorage.setItem(key, "1");
-          phoneNotice(`ntf_${it.id}`, "Para revisar no Grana", `${it.title ?? ""}: ${it.text ?? ""}`.slice(0, 200), `./#/lancar/${encodeURIComponent(it.id)}`);
+          phoneNotice(`ntf_${it.id}`, "Para revisar no Grana", `${it.title ?? ""}: ${it.text ?? ""}`.slice(0, 200),
+            boletoNotice(it.title ?? "", it.text ?? "") ? "./#/contas" : `./#/lancar/${encodeURIComponent(it.id)}`);
         }
         continue;
+      }
+      if (r.status === "boleto") { // conta a pagar: preenche a do mês (o gasto entra quando você pagar)
+        s.upsert("billInstances", r.inst);
+        insts = [...insts.filter((i) => i.id !== r.inst.id), r.inst];
+        if (!r.repeated) {
+          const n = boletoNote(r.inst, r.name);
+          phoneNotice(`ntf_${it.id}`, n.title, n.body, "./#/contas");
+          toast(`${n.title}. ${n.body}`);
+        }
       }
       if (r.status === "lancar") {
         s.upsert("txs", r.tx);
@@ -64,5 +77,21 @@ export function NotificationInbox() {
       toast(`Do celular: ${added.length} lançamentos`, () => s.removeIds("txs", added.map((t) => t.id)));
     }
   }, [s.ready, s.inbox, s.txs, s.accounts, s.rules, s.categories, s.bills, s.billInstances]); // eslint-disable-line react-hooks/exhaustive-deps
+  // o mesmo boleto que o celular já avisou chegou pelo e-mail: só completa a conta (vencimento, código, Pix)
+  useEffect(() => {
+    if (!s.ready) return;
+    let insts = s.billInstances;
+    for (const it of s.inbox) {
+      if (it.type !== "boleto" || seen.current.has(it.id)) continue;
+      const bill = guessBill(it.payee ?? "", s.bills, s.categories);
+      const put = bill && placeBoleto(emailBoleto(it), bill, insts);
+      if (!put?.repeated) continue;
+      seen.current.add(it.id);
+      if (put.remove) s.remove("billInstances", put.remove);
+      s.upsert("billInstances", put.inst);
+      insts = [...insts.filter((i) => i.id !== put.inst.id && i.id !== put.remove), put.inst];
+      s.remove("inbox", it.id);
+    }
+  }, [s.ready, s.inbox, s.bills, s.billInstances, s.categories]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }

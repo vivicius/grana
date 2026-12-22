@@ -8,6 +8,7 @@ import { limitStatus } from "../domain/limits.ts";
 import { brl, usd } from "../domain/money.ts";
 import { Columns } from "../ui/charts.tsx";
 import { SpendingPie } from "../ui/SpendingPie.tsx";
+import { isBoleto } from "../ui/BoletoList.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { Bar, CatDot, Money, useToast } from "../ui/kit.tsx";
 import { type MoveRequest, MoveSheet } from "../ui/MoveSheet.tsx";
@@ -49,7 +50,7 @@ export default function Inicio() {
   }).sort((a, b) => b.spent / (b.c.limit || 1) - a.spent / (a.c.limit || 1));
   const btcAcc = s.accounts.find((a) => a.type === "cripto");
   const btcValue = btcAcc ? s.value(btcAcc.id) : 0;
-  const boletos = s.inbox.filter((i) => i.type === "boleto").length;
+  const boletos = s.inbox.filter(isBoleto).length;
   const extratos = s.inbox.filter((i) => i.type === "extrato").length;
 
   const tapShortcut = (id: string) => {
@@ -118,7 +119,7 @@ export default function Inicio() {
 
       {(boletos > 0 || extratos > 0) && (
         <button className="banner c-azul" style={{ textAlign: "left" }} onClick={() => go(boletos ? "contas" : "importar")}>
-          <Icon name="Sparkle" /> <span className="grow">O Claude achou no seu e-mail: {[boletos && `${boletos} conta${boletos > 1 ? "s" : ""}`, extratos && `${extratos} extrato${extratos > 1 ? "s" : ""}`].filter(Boolean).join(" e ")}</span> <Icon name="CaretRight" size={16} />
+          <Icon name="Sparkle" /> <span className="grow">Chegou para você conferir: {[boletos && `${boletos} boleto${boletos > 1 ? "s" : ""}`, extratos && `${extratos} extrato${extratos > 1 ? "s" : ""}`].filter(Boolean).join(" e ")}</span> <Icon name="CaretRight" size={16} />
         </button>
       )}
 

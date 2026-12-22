@@ -7,10 +7,12 @@ import { parseStatement, suggestPattern, toDrafts, type Draft, type ParsedRow } 
 import { brl } from "../domain/money.ts";
 import { normalize } from "../domain/text.ts";
 import type { Rule, Tx } from "../domain/types.ts";
+import { BoletoList } from "../ui/BoletoList.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { CategoryDropdown } from "../ui/categories.tsx";
 import { AccountSelect, Amount, Empty, useToast } from "../ui/kit.tsx";
 import { go, useUi } from "../ui/Shell.tsx";
+import { boletoNotice } from "../domain/boletos.ts";
 import { notificationPreset } from "../domain/notify.ts";
 
 interface Loaded { fileName: string; kind: "conta" | "cartao" | "desconhecido"; rows: ParsedRow[]; inboxId?: string }
@@ -22,7 +24,7 @@ export default function Importar() {
   const [err, setErr] = useState<string | null>(null);
   const extratos = s.inbox.filter((i) => i.type === "extrato");
   const { openTx } = useUi();
-  const doCelular = s.inbox.filter((i) => i.type === "notificacao").sort((a, b) => b.createdAt - a.createdAt);
+  const doCelular = s.inbox.filter((i) => i.type === "notificacao" && !boletoNotice(i.title ?? "", i.text ?? "")).sort((a, b) => b.createdAt - a.createdAt);
 
   const open = (fileName: string, text: string, inboxId?: string) => {
     try {
@@ -59,6 +61,8 @@ export default function Importar() {
       </section>
       {err && <div className="banner c-salmao"><Icon name="Warning" /> {err}</div>}
 
+      <BoletoList />
+
       {doCelular.length > 0 && (
         <section className="card">
           <div className="card-head"><h2><Icon name="Bell" /> Do celular: para revisar</h2></div>
@@ -80,7 +84,7 @@ export default function Importar() {
 
       <section className="card">
         <div className="card-head"><h2><Icon name="Sparkle" /> Chegou pelo e-mail</h2></div>
-        {extratos.length === 0 ? <Empty icon="Tray">Nenhum extrato esperando. Nos dias 1 e 25, o Claude procura extratos do Nubank no seu Gmail e deixa aqui.</Empty> : (
+        {extratos.length === 0 ? <Empty icon="Tray">Nenhum extrato esperando. Todo dia 3, o Claude procura extratos do Nubank no seu Gmail e deixa aqui.</Empty> : (
           <ul className="list">
             {extratos.map((x) => (
               <li key={x.id} className="item">

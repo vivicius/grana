@@ -1,6 +1,6 @@
 # Tarefa agendada: contas e extratos do Gmail para o Grana
 
-Roda nos dias **1 e 25** de cada mês. O trabalho é ler o Gmail do Vini, achar contas a pagar e extratos do Nubank, e entregar tudo na caixa de entrada do app Grana. Lá o Vini confere e confirma.
+Roda todo **dia 3** do mês. O trabalho é ler o Gmail do Vini, achar contas a pagar e extratos do Nubank, e entregar tudo na caixa de entrada do app Grana. Lá o Vini confere e confirma.
 
 ## Regras de segurança (valem acima de tudo)
 
@@ -19,6 +19,9 @@ Use o conector do Gmail (`search_threads`, `get_thread`, `download_gmail_attachm
 - **Extratos do Nubank:** `from:nubank newer_than:35d has:attachment (filename:csv OR filename:ofx)`
 
 Ignore propaganda, recibo de conta **já paga** ("pagamento confirmado", "recebemos seu pagamento", "Pix Automático ... concluído") e o **aviso/boleto** da fatura do cartão Nubank (o app já calcula a fatura e o pagamento sai da conta).
+
+Ignore também o aviso do Nubank **"Novo boleto emitido no seu CPF"**: ele não traz valor nem vencimento, e o celular já avisa o app. Entregue o e-mail **de quem cobra** (Copel, condomínio...), que tem valor, vencimento e código. O app reconhece quando é o mesmo boleto que o celular avisou e junta os dois, sem repetir.
+Se o mesmo boleto veio em **dois e-mails** (reenvio: mesmo código de barras, ou mesmo valor e vencimento), entregue só o mais recente.
 
 O que **entra** do Nubank, como extrato: o extrato da conta ("Extrato da sua conta do Nubank") e o **CSV da fatura** do cartão ("Extrato da fatura do Cartão Nubank"). O app reconhece sozinho se é conta ou cartão e não duplica o que já estiver lançado.
 **Um arquivo por e-mail:** quando vier .csv, .ofx e .pdf juntos, entregue só o .csv (sem .csv, o .ofx). Nunca o .pdf.

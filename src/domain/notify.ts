@@ -1,10 +1,12 @@
 // Notificações do Nubank que o celular manda (MacroDroid) viram lançamentos.
 // Os formatos variam; o leitor é tolerante e, na dúvida, deixa para você revisar em vez de lançar errado.
 import { billForCharge } from "./bills.ts";
+import { boletoNotice, boletoPaid, placeBoleto } from "./boletos.ts";
 import { cleanName } from "./importer.ts";
 import { today } from "./dates.ts";
 import { categoryForName } from "./memory.ts";
 import { brl, parseBRL } from "./money.ts";
+import { guessBill } from "./payees.ts";
 import { matchRule } from "./rules.ts";
 import { normalize } from "./text.ts";
 import type { Account, Bill, BillInstance, Category, InboxItem, Rule, Tx } from "./types.ts";
@@ -84,10 +86,17 @@ export function launchNote(tx: Tx, accName: string, catName: string | null, bill
   };
 }
 
+/** Texto do aviso "chegou o boleto de uma conta fixa". */
+export function boletoNote(inst: BillInstance, name: string): { title: string; body: string } {
+  const [, m, d] = (inst.dueDate ?? "").split("-");
+  return { title: `Boleto: ${name} ${brl(inst.amount ?? 0)}`, body: `Já está nas contas a pagar${d ? ` · vence ${inst.dueReal ? "" : "por volta de "}${d}/${m}` : ""}` };
+}
+
 /** Contas fixas são opcionais: com elas, a cobrança de uma conta paga a conta em vez de virar outro gasto. */
 export interface NotifCtx { accounts: Account[]; rules: Rule[]; categories: Category[]; txs: Tx[]; bills?: Bill[]; billInstances?: BillInstance[] }
 export type NotifResult =
   | { status: "lancar"; tx: Tx; parsed?: NotifParse; billPaid?: BillInstance; peer?: Tx } // billPaid: a conta do mês, já marcada como paga (gravar junto); peer: a outra ponta (pagamento da fatura)
+  | { status: "boleto"; inst: BillInstance; name: string; repeated: boolean; tx?: undefined; parsed?: undefined; billPaid?: undefined; peer?: undefined } // conta a pagar: preenche a do mês, sem gasto
   | { status: "repetida" | "revisar" | "ignorar"; tx?: undefined; parsed?: NotifParse; billPaid?: undefined; peer?: undefined };
 
 const WINDOW = 10 * 60_000; // 10 min: a mesma compra avisada de novo, ou lançada à mão na hora
@@ -130,7 +139,18 @@ function invoiceTx(item: InboxItem, ctx: NotifCtx, amount: number): NotifResult 
 export function notificationTx(item: InboxItem, ctx: NotifCtx): NotifResult {
   const paid = invoicePayment(item.title ?? "", item.text ?? "");
   if (paid) return invoiceTx(item, ctx, paid);
-  const p = parseNubank(item.title ?? "", item.text ?? "");
+  const at = today(new Date(item.createdAt < 1e12 ? item.createdAt * 1000 : item.createdAt));
+  const boleto = boletoNotice(item.title ?? "", item.text ?? "");
+  if (boleto) {
+    const bill = guessBill(boleto.payee, ctx.bills ?? [], ctx.categories);
+    const put = bill && placeBoleto({ amount: boleto.amount, date: at, source: "celular" }, bill, ctx.billInstances ?? []);
+    return put ? { status: "boleto", inst: put.inst, name: bill.name, repeated: put.repeated } : { status: "revisar" };
+  }
+  // boleto pago: só lanço sozinho quando é o de uma conta da lista
+  const paidSlip = boletoPaid(item.title ?? "", item.text ?? "");
+  const slipBill = paidSlip && ctx.bills?.length
+    ? billForCharge({ amount: paidSlip, date: at, accType: "conta", text: `${item.title ?? ""} ${item.text ?? ""}` }, ctx.bills, ctx.billInstances ?? [], ctx.accounts) : null;
+  const p: NotifParse | "ignorar" | null = paidSlip && slipBill ? { kind: "despesa", on: "conta", amount: paidSlip, party: slipBill.name } : parseNubank(item.title ?? "", item.text ?? "");
   if (p === "ignorar") return { status: "ignorar" };
   if (!p) return { status: "revisar" };
   const acc = ctx.accounts.find((a) => a.type === p.on && !a.archived);

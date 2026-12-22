@@ -70,6 +70,7 @@ export interface Bill {
   autoDebit: boolean;
   active: boolean;
   icon: string;
+  aliases?: string[]; // quem cobra, como o banco escreve (aprendido quando você escolhe a conta de um boleto)
 }
 
 export interface BillInstance {
@@ -86,7 +87,9 @@ export interface BillInstance {
   paidBy?: "pai" | "fora" | null; // pago sem sair do seu saldo: pelo pai, ou antes/por outro lugar (sem lançamento)
   barcode?: string;
   pix?: string;
-  source?: "claude" | "manual";
+  source?: "claude" | "manual" | "celular";
+  boletoAt?: string; // dia em que o boleto chegou (para reconhecer o mesmo boleto vindo por outro caminho)
+  dueReal?: boolean; // vencimento lido do boleto, não o dia padrão da conta
   autoDebitFailed?: boolean;
 }
 

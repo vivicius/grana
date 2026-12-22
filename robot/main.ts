@@ -83,7 +83,7 @@ try {
         db.list<Bill>(`${me}/bills`), db.list<BillInstance>(`${me}/billInstances`),
       ]);
       const plan = planPhone({ accounts, txs, rules, categories, inbox, settings, bills, billInstances }, today);
-      console.log(`lançados: ${plan.txs.length}, para revisar: ${inbox.length - plan.removes.length}, contas pagas: ${plan.bills.length}`);
+      console.log(`lançados: ${plan.txs.length}, para revisar: ${inbox.length - plan.removes.length}, contas atualizadas: ${plan.bills.length}`);
       if (!dry) {
         await db.commit([
           ...plan.txs.map((t) => ({ path: `${me}/txs/${t.id}`, data: t as Tx & Record<string, unknown>, stamp: true })),

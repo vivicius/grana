@@ -6,7 +6,8 @@ import { addDays, dayLabel, daysBetween, monthName, monthOf } from "../src/domai
 import { limitStatus } from "../src/domain/limits.ts";
 import { brl } from "../src/domain/money.ts";
 import { DAY_LIMIT_TAG, daySpent, dayLimitNote, dayLimitOf } from "../src/domain/daylimit.ts";
-import { launchNote, notificationTx } from "../src/domain/notify.ts";
+import { boletoNotice } from "../src/domain/boletos.ts";
+import { boletoNote, launchNote, notificationTx } from "../src/domain/notify.ts";
 import type { InboxItem, Rule } from "../src/domain/types.ts";
 import { businessDaysBetween, dailyYield, yieldId } from "../src/domain/yields.ts";
 
@@ -148,21 +149,28 @@ export function planPhone(d: PhoneData, today: string): { txs: Tx[]; removes: st
   const out: Tx[] = [];
   const removes: string[] = [];
   const notes: Note[] = [];
-  const paidBills: BillInstance[] = [];
+  const changedBills: BillInstance[] = [];
   const items = d.inbox.filter((i) => i.type === "notificacao").sort((a, b) => a.createdAt - b.createdAt);
   for (const it of items) {
     const r = notificationTx(it, { accounts: d.accounts, rules: d.rules, categories: d.categories, txs, bills: d.bills, billInstances: insts });
     if (r.status === "revisar") {
-      notes.push({ key: `rev_${it.id}`, kind: "celular", silent: true, tag: `ntf_${it.id}`, url: `./#/lancar/${encodeURIComponent(it.id)}`, title: "Para revisar no Grana", body: `${it.title ?? ""}: ${it.text ?? ""}`.slice(0, 200) });
+      const url = boletoNotice(it.title ?? "", it.text ?? "") ? "./#/contas" : `./#/lancar/${encodeURIComponent(it.id)}`;
+      notes.push({ key: `rev_${it.id}`, kind: "celular", silent: true, tag: `ntf_${it.id}`, url, title: "Para revisar no Grana", body: `${it.title ?? ""}: ${it.text ?? ""}`.slice(0, 200) });
       continue;
     }
     removes.push(it.id);
+    if (r.status === "boleto") {
+      changedBills.push(r.inst);
+      insts = [...insts.filter((i) => i.id !== r.inst.id), r.inst];
+      if (!r.repeated) notes.push({ key: `ok_${it.id}`, kind: "celular", silent: true, mark: false, tag: `ntf_${it.id}`, url: "./#/contas", ...boletoNote(r.inst, r.name) });
+      continue;
+    }
     if (r.status !== "lancar") continue;
     out.push(r.tx);
     txs = [...txs, r.tx];
     if (r.peer) { out.push(r.peer); txs = [...txs, r.peer]; } // pagamento da fatura: a ponta do cartão
     if (r.billPaid) {
-      paidBills.push(r.billPaid);
+      changedBills.push(r.billPaid);
       insts = [...insts.filter((i) => i.id !== r.billPaid!.id), r.billPaid];
     }
     const acc = d.accounts.find((a) => a.id === r.tx.accountId)?.name ?? "";
@@ -174,7 +182,7 @@ export function planPhone(d: PhoneData, today: string): { txs: Tx[]; removes: st
   if (limit && last) {
     notes.push({ key: `limite_${last.id}`, kind: "celular", silent: true, mark: false, tag: DAY_LIMIT_TAG, url: "./#/inicio", ...dayLimitNote(daySpent(txs, today, limit.from), limit.cents) });
   }
-  return { txs: out, removes, notes, bills: paidBills };
+  return { txs: out, removes, notes, bills: changedBills };
 }
 
 export function planMarketNotes(market: Market, today: string): Note[] {

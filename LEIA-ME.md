@@ -61,7 +61,7 @@ deno task icons    # refaz os ícones
 - Para testar sem gravar nada: *Actions* › *Robô* › *Run workflow* › marque "Só mostrar".
 - O GitHub desliga agendamentos de repositório parado há 60 dias. Se o painel parar, entre em *Actions* e reative.
 
-## Tarefa do Claude (Gmail, dias 1 e 25 às 9h)
+## Tarefa do Claude (Gmail, todo dia 3 às 9h)
 
 Tarefa agendada no app do Claude: **Grana: contas e extratos do Gmail**. Ela segue `claude-task/PROMPT.md`: lê boletos e extratos do Nubank e entrega na caixa de entrada do app como "carteiro", que só pode criar itens ali. Você confere em *Contas a pagar* (boletos) e *Importar* (extratos). Roda com o app do Claude aberto. Se estiver fechado, roda quando abrir.
 

@@ -3,6 +3,7 @@ import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useState
 import { useStore } from "../data/store.tsx";
 import { billStatus, instancesFor } from "../domain/bills.ts";
 import { monthOf } from "../domain/dates.ts";
+import { boletoNotice } from "../domain/boletos.ts";
 import { notificationPreset } from "../domain/notify.ts";
 import type { Tx } from "../domain/types.ts";
 import { Icon } from "./icons.tsx";
@@ -84,7 +85,8 @@ export default function Shell() {
     if (!pending || !s.ready) return;
     setPending(null);
     const item = s.inbox.find((i) => i.id === pending && i.type === "notificacao");
-    if (item) setSheet({ preset: { ...notificationPreset(item, s), inboxId: item.id } });
+    if (item && boletoNotice(item.title ?? "", item.text ?? "")) go("contas"); // boleto novo é conta a pagar, não gasto
+    else if (item) setSheet({ preset: { ...notificationPreset(item, s), inboxId: item.id } });
     else go("importar"); // já foi resolvida (em outro aparelho, por exemplo)
   }, [pending, s.ready, s.inbox]); // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -74,7 +74,8 @@ export function BillRow({ inst }: { inst: BillInstance }) {
           <span>
             dia {inst.dueDate?.slice(8, 10)}{inst.paidBy === "pai" ? " · pai pagou" : inst.paidBy === "fora" ? " · paga por fora" : acc ? ` · ${acc.name}` : ""}{bill?.autoDebit && !inst.paidBy ? " · débito automático" : ""}
             {inst.paid && inst.txId?.startsWith("ntf_") ? " · pela notificação" : ""}
-            {inst.source === "claude" ? " · achado no Gmail" : ""}
+            {inst.source === "claude" ? " · achado no Gmail" : inst.source === "celular" ? " · boleto avisado pelo Nubank" : ""}
+            {inst.boletoAt && !inst.dueReal && !inst.paid ? " · vencimento a confirmar" : ""}
           </span>
         </button>
         <span className="amt">
