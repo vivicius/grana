@@ -49,66 +49,70 @@ export default function Cartao() {
 
       {inv && (
         <div className="dash">
-          <section className={`card block ${STATE[inv.state][1]} s5`}>
-            <div className="between"><p className="kicker">Fatura de {monthName(inv.month)}</p><span className="pill soft">{STATE[inv.state][0]}</span></div>
-            <div className="huge"><Money cents={inv.total} /></div>
-            <div className="small" style={{ marginTop: 6 }}>Compras de {dayLabel(prevDay(inv.closing, true))} a {dayLabel(prevDay(inv.closing))} · fecha {dayLabel(inv.closing)} · vence <b>{dayLabel(inv.due)}</b></div>
-            <div className="split">
-              <div>Compras<b><Money cents={inv.purchases} /></b></div>
-              {inv.carried > 0 && <div>Ficou da anterior<b><Money cents={inv.carried} /></b></div>}
-              <div>Já pago<b><Money cents={inv.payments} /></b></div>
-              <div>Falta pagar<b><Money cents={Math.max(0, inv.remaining)} /></b></div>
-            </div>
-            {inv.state !== "futura" && inv.remaining > 0 && (
-              <button className="btn wide" style={{ marginTop: 12 }} onClick={() => setPaying(true)}><Icon name="Bank" size={18} /> Pagar fatura</button>
-            )}
-          </section>
-
-          <section className="card s7">
-            <div className="card-head">
-              <h2>{view === "cat" ? "Por categoria" : "Compras"}</h2>
-              <div className="row" style={{ gap: 6 }}>
-                <button className={`chip ${view === "cat" ? "on" : ""}`} onClick={() => setView("cat")}>Categorias</button>
-                <button className={`chip ${view === "list" ? "on" : ""}`} onClick={() => setView("list")}>Lista</button>
+          <div className="dash-col s5">
+            <section className={`card block ${STATE[inv.state][1]}`}>
+              <div className="between"><p className="kicker">Fatura de {monthName(inv.month)}</p><span className="pill soft">{STATE[inv.state][0]}</span></div>
+              <div className="huge"><Money cents={inv.total} /></div>
+              <div className="small" style={{ marginTop: 6 }}>Compras de {dayLabel(prevDay(inv.closing, true))} a {dayLabel(prevDay(inv.closing))} · fecha {dayLabel(inv.closing)} · vence <b>{dayLabel(inv.due)}</b></div>
+              <div className="split">
+                <div>Compras<b><Money cents={inv.purchases} /></b></div>
+                {inv.carried > 0 && <div>Ficou da anterior<b><Money cents={inv.carried} /></b></div>}
+                <div>Já pago<b><Money cents={inv.payments} /></b></div>
+                <div>Falta pagar<b><Money cents={Math.max(0, inv.remaining)} /></b></div>
               </div>
-            </div>
-            {inv.items.length === 0 ? <Empty icon="CreditCard">Nenhuma compra nesta fatura.</Empty> : view === "cat" ? (
-              <div className="stack-sm">
-                {byCat.map(({ id, amount, count }) => {
-                  const c = s.catById.get(id ?? "");
-                  return (
-                    <div key={id ?? "none"}>
-                      <div className="between small"><span className="row" style={{ gap: 7 }}><CatDot cat={c} size={24} />{c?.name ?? "Sem categoria"} <span className="muted">· {count}</span></span><b>{brl(amount)}</b></div>
-                      <div style={{ marginTop: 4 }}><Bar value={amount} max={byCat[0].amount} color={c?.color} /></div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <ul className="list">{[...inv.items].reverse().map((t) => <TxRow key={t.id} tx={t} showAccount={false} showDate />)}</ul>
-            )}
-            <button className="btn sm" style={{ marginTop: 12 }} onClick={() => openTx({ kind: "despesa", accountId: card.id })}><Icon name="Plus" size={15} /> Compra no cartão</button>
-          </section>
-
-          {inv.paymentsTx.length > 0 && (
-            <section className="card s5">
-              <h2 style={{ marginBottom: 6 }}>Pagamentos</h2>
-              <ul className="list">{inv.paymentsTx.map((t) => <TxRow key={t.id} tx={t} showAccount={false} showDate />)}</ul>
+              {inv.state !== "futura" && inv.remaining > 0 && (
+                <button className="btn wide" style={{ marginTop: 12 }} onClick={() => setPaying(true)}><Icon name="Bank" size={18} /> Pagar fatura</button>
+              )}
             </section>
-          )}
 
-          <section className="card s7">
-            <div className="card-head"><h2>Limite e parcelas</h2></div>
-            {card.limit ? (
-              <>
-                <div className="between small"><span>Usado (com parcelas futuras)</span><b>{brl(usedLimit)} de {brl(card.limit)}</b></div>
-                <div style={{ margin: "6px 0 12px" }}><Bar value={usedLimit} max={card.limit} state={usedLimit > card.limit * 0.8 ? "alerta" : ""} /></div>
-              </>
-            ) : <p className="muted small" style={{ marginTop: 0 }}>Coloque o limite do cartão em Ajustes para ver quanto sobra.</p>}
-            {futureInstallments.length === 0 ? <p className="muted small">Nenhuma parcela futura.</p> : (
-              <ul className="list">{futureInstallments.slice().sort((a, b) => a.date.localeCompare(b.date)).slice(0, 12).map((t) => <TxRow key={t.id} tx={t} showAccount={false} showDate />)}</ul>
+            {inv.paymentsTx.length > 0 && (
+              <section className="card">
+                <h2 style={{ marginBottom: 6 }}>Pagamentos</h2>
+                <ul className="list">{inv.paymentsTx.map((t) => <TxRow key={t.id} tx={t} showAccount={false} showDate />)}</ul>
+              </section>
             )}
-          </section>
+          </div>
+
+          <div className="dash-col s7">
+            <section className="card">
+              <div className="card-head">
+                <h2>{view === "cat" ? "Por categoria" : "Compras"}</h2>
+                <div className="row" style={{ gap: 6 }}>
+                  <button className={`chip ${view === "cat" ? "on" : ""}`} onClick={() => setView("cat")}>Categorias</button>
+                  <button className={`chip ${view === "list" ? "on" : ""}`} onClick={() => setView("list")}>Lista</button>
+                </div>
+              </div>
+              {inv.items.length === 0 ? <Empty icon="CreditCard">Nenhuma compra nesta fatura.</Empty> : view === "cat" ? (
+                <div className="stack-sm">
+                  {byCat.map(({ id, amount, count }) => {
+                    const c = s.catById.get(id ?? "");
+                    return (
+                      <div key={id ?? "none"}>
+                        <div className="between small"><span className="row" style={{ gap: 7 }}><CatDot cat={c} size={24} />{c?.name ?? "Sem categoria"} <span className="muted">· {count}</span></span><b>{brl(amount)}</b></div>
+                        <div style={{ marginTop: 4 }}><Bar value={amount} max={byCat[0].amount} color={c?.color} /></div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <ul className="list">{[...inv.items].reverse().map((t) => <TxRow key={t.id} tx={t} showAccount={false} showDate />)}</ul>
+              )}
+              <button className="btn sm" style={{ marginTop: 12 }} onClick={() => openTx({ kind: "despesa", accountId: card.id })}><Icon name="Plus" size={15} /> Compra no cartão</button>
+            </section>
+
+            <section className="card">
+              <div className="card-head"><h2>Limite e parcelas</h2></div>
+              {card.limit ? (
+                <>
+                  <div className="between small"><span>Usado (com parcelas futuras)</span><b>{brl(usedLimit)} de {brl(card.limit)}</b></div>
+                  <div style={{ margin: "6px 0 12px" }}><Bar value={usedLimit} max={card.limit} state={usedLimit > card.limit * 0.8 ? "alerta" : ""} /></div>
+                </>
+              ) : <p className="muted small" style={{ marginTop: 0 }}>Coloque o limite do cartão em Ajustes para ver quanto sobra.</p>}
+              {futureInstallments.length === 0 ? <p className="muted small">Nenhuma parcela futura.</p> : (
+                <ul className="list">{futureInstallments.slice().sort((a, b) => a.date.localeCompare(b.date)).slice(0, 12).map((t) => <TxRow key={t.id} tx={t} showAccount={false} showDate />)}</ul>
+              )}
+            </section>
+          </div>
         </div>
       )}
       {paying && inv && <PaySheet card={card} inv={inv} onClose={() => setPaying(false)} />}
