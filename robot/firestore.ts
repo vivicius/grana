@@ -36,6 +36,26 @@ export class Firestore {
     return (await this.listAll(path)).filter((o) => !o.del) as T[];
   }
 
+  /** Os ids de uma coleção, mesmo os que só têm subcoleções (users/<uid> não tem campos próprios). */
+  async ids(path: string): Promise<string[]> {
+    const out: string[] = [];
+    let page = "";
+    do {
+      const d = await this.call("GET", `${this.root}/${path}?pageSize=300&showMissing=true&mask.fieldPaths=__name__${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`);
+      for (const doc of (d?.documents ?? []) as FsDoc[]) out.push(doc.name!.split("/").pop()!);
+      page = d?.nextPageToken ?? "";
+    } while (page);
+    return out;
+  }
+
+  /** Só os documentos com `field` igual a `value` (lê bem menos que a coleção inteira; as lápides não têm o campo). */
+  async where<T>(parent: string, col: string, field: string, value: string): Promise<T[]> {
+    const rows = await this.call("POST", `${this.root}/${parent}:runQuery`, {
+      structuredQuery: { from: [{ collectionId: col }], where: { fieldFilter: { field: { fieldPath: field }, op: "EQUAL", value: { stringValue: value } } } },
+    });
+    return ((rows ?? []) as { document?: FsDoc }[]).filter((r) => r.document).map((r) => rowOf(r.document!)).filter((o) => !o.del) as T[];
+  }
+
   /** Todos, com as lápides ({ del: true }) — para diagnóstico. */
   async listAll(path: string): Promise<Record<string, unknown>[]> {
     const out: Record<string, unknown>[] = [];

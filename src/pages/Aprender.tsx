@@ -1,4 +1,4 @@
-// Aprender: explicação em linguagem simples dos investimentos que o Vini tem, e onde acompanhar.
+// Aprender: explicação em linguagem simples dos investimentos mais comuns, e onde acompanhar.
 import { useState, type ReactNode } from "react";
 import { useStore } from "../data/store.tsx";
 import { Icon } from "../ui/icons.tsx";
@@ -108,7 +108,7 @@ export default function Aprender() {
     <div className="stack">
       <h1 className="desk-only">Aprender</h1>
       <section className="card block c-amarelo">
-        <h2>Os seus investimentos, explicados</h2>
+        <h2>{mine.length ? "Os seus investimentos, explicados" : "Investimentos, explicados de um jeito simples"}</h2>
         <div className="chips" style={{ marginTop: 10 }}>
           {mine.map((a) => {
             const topic = a.name.toLowerCase().includes("educa") ? "ipcamais" : MINE[a.type];

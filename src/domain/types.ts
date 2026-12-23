@@ -1,6 +1,22 @@
 // Tipos do Grana 2. Dinheiro sempre em CENTAVOS inteiros; datas "AAAA-MM-DD"; meses "AAAA-MM".
 
-export type AccountType = "conta" | "carteira" | "cartao" | "caixinha" | "tesouro" | "acao" | "cripto";
+export type AccountType = "conta" | "carteira" | "cartao" | "caixinha" | "tesouro" | "acao" | "fundo" | "cripto";
+
+/** Uma compra ou venda de cripto, ação, FII ou fundo. */
+export interface Trade {
+  id: string;
+  side: "compra" | "venda" | "rendimento" | "ganho"; // rendimento = dividendo/aluguel em dinheiro; ganho = recebeu unidades (staking, bônus)
+  date: string;
+  qty: number; // unidades (0 no rendimento)
+  total: number; // centavos de real: quanto pagou ou recebeu, sem a taxa
+  fee?: number; // centavos: taxa ou corretagem
+  usd?: number; // quando pagou em dólar: total em US$
+  rate?: number; // e a cotação do dólar usada
+  note?: string;
+  transferId?: string; // o dinheiro saiu de (ou voltou para) uma conta daqui
+  txId?: string; // rendimento lançado como entrada numa conta
+  base?: number; // só na posição que já existia: o valor que ela tinha no saldo (mantém o histórico)
+}
 
 export interface Account {
   id: string;
@@ -12,6 +28,7 @@ export interface Account {
   initialDate: string;
   order: number;
   archived?: boolean;
+  bank?: string; // de que banco ou corretora é (id de src/domain/banks.ts, ou um nome digitado)
   // cartão
   closingDay?: number;
   dueDay?: number;
@@ -19,9 +36,10 @@ export interface Account {
   // caixinha
   cdiPct?: number; // 110 = 110% do CDI
   goal?: number | null;
-  // ação / cripto / tesouro
-  ticker?: string;
-  qty?: number | null; // quantidade de ações ou de BTC
+  // ação / cripto / fundo / tesouro
+  trades?: Trade[]; // compras e vendas, uma por uma: a quantidade e o preço médio saem daqui
+  ticker?: string; // BTC, PETR4... no fundo é o CNPJ (só números)
+  qty?: number | null; // quantas unidades tem hoje
   bond?: string;
   invested?: number | null; // quanto você colocou ao todo até a data inicial (para o lucro de verdade); sem ele, conta desde o começo do app
 }
@@ -120,6 +138,7 @@ export interface InboxItem {
   title?: string;
   text?: string;
   chave?: string;
+  app?: string; // de qual aplicativo veio (diz o banco)
   // boleto
   payee?: string;
   amount?: number | null;
@@ -150,7 +169,8 @@ export interface Market {
   selic?: number;
   ipca12m?: number;
   fng?: { value: number; label: string };
-  quotes?: Record<string, { price: number; ch: number; at: number }>;
+  coins?: Record<string, { usd: number; brl: number; ch24: number; at: number }>; // as outras criptos que a pessoa tem
+  quotes?: Record<string, { price: number; ch: number; at: number; date?: string }>; // ações, FIIs, ETFs (código) e fundos (CNPJ)
   news?: NewsItem[];
 }
 
@@ -161,6 +181,8 @@ export interface DayLimit {
 }
 
 export interface Settings {
+  mode?: "caseiro" | "avancado"; // caseiro = o essencial; avançado = bancos separados, tabela de compras e todos os detalhes
+  gmail?: boolean; // tem a tarefa do Claude que lê boletos e extratos no Gmail (o robô liga só para o dono)
   theme: "auto" | "light" | "dark";
   fcmTokens?: string[]; // aparelhos que recebem notificação
   notify?: {

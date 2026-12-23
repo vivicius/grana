@@ -40,7 +40,7 @@ function CloudApp() {
         seed = !s?.seededAt;
       } catch (e) {
         const code = (e as { code?: string }).code;
-        if (code === "permission-denied") { if (alive) setErr("Essa conta Google não tem acesso ao Grana."); return; }
+        if (code === "permission-denied") { if (alive) setErr(`A conta ${user.email ?? "Google"} ainda não foi liberada. Mande esse e-mail para quem cuida do Grana, ou entre com outra conta.`); return; }
         // offline: abre com o que está no cache e não semeia
       }
       if (alive) setBoot({ repo: createFirestoreRepo(user.uid), seed });
@@ -51,5 +51,5 @@ function CloudApp() {
   if (user === undefined) return <div className="login"><p className="muted">Abrindo…</p></div>;
   if (!user || err) return <Login error={err} onRetry={() => setErr(null)} />;
   if (!boot) return <div className="login"><p className="muted">Carregando seus dados…</p></div>;
-  return <StoreProvider key={user.uid} repo={boot.repo} seed={boot.seed}><Shell /></StoreProvider>;
+  return <StoreProvider key={user.uid} repo={boot.repo} seed={boot.seed} name={user.displayName}><Shell /></StoreProvider>;
 }

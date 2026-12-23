@@ -1,5 +1,6 @@
 // De onde vêm os números do painel Mercado. Cada fonte é independente: se uma falhar, fica o valor anterior.
 import type { Market, NewsItem } from "../src/domain/types.ts";
+import { fetchFunds } from "./funds.ts";
 import { safe } from "./safe.ts";
 
 const UA = { "user-agent": "Mozilla/5.0 (grana-robo)" };
@@ -71,7 +72,11 @@ async function news(q: string, topic: NewsItem["topic"]): Promise<NewsItem[]> {
   }).filter((n) => n.title && n.link.startsWith("https://"));
 }
 
-export async function fetchMarket(prev: Market | null, tickers: string[], now: number): Promise<Market> {
+/** O que buscar além do básico: códigos da bolsa, criptos (sem o Bitcoin) e CNPJs de fundos. */
+export interface Wanted { tickers: string[]; coins: string[]; funds: string[] }
+const FUND_EVERY = 12 * 3600_000; // a CVM atualiza uma vez por dia
+
+export async function fetchMarket(prev: Market | null, want: Wanted, now: number): Promise<Market> {
   const m: Market = { ...(prev ?? {}), updatedAt: now };
 
   const [cdiDay, cdiYear, selic, ipca] = await Promise.all([
@@ -106,12 +111,22 @@ export async function fetchMarket(prev: Market | null, tickers: string[], now: n
     };
   }
 
+  if (want.coins.length) {
+    const got = await attempt("outras criptos", () => json(`https://api.coingecko.com/api/v3/simple/price?vs_currencies=usd,brl&include_24hr_change=true&symbols=${encodeURIComponent(want.coins.join(",").toLowerCase())}`));
+    const coins = { ...(m.coins ?? {}) };
+    for (const t of want.coins) {
+      const c = got?.[t.toLowerCase()];
+      if (c?.brl) coins[t] = { usd: c.usd ?? 0, brl: c.brl, ch24: c.brl_24h_change ?? c.usd_24h_change ?? 0, at: now };
+    }
+    m.coins = coins;
+  }
+
   const fng = await attempt("medo e ganância", () => json("https://api.alternative.me/fng/?limit=1"));
   if (fng?.data?.[0]) m.fng = { value: Number(fng.data[0].value), label: fng.data[0].value_classification };
 
   // cotações de ações/BDRs: Yahoo (sem chave); brapi se houver BRAPI_TOKEN
   const quotes = { ...(m.quotes ?? {}) };
-  for (const t of tickers) {
+  for (const t of want.tickers) {
     const q = await attempt("cotação de ação", async () => {
       const token = Deno.env.get("BRAPI_TOKEN");
       if (token) {
@@ -122,10 +137,17 @@ export async function fetchMarket(prev: Market | null, tickers: string[], now: n
       const y = await json(`https://query1.finance.yahoo.com/v8/finance/chart/${t}.SA?range=5d&interval=1d`);
       const meta = y.chart?.result?.[0]?.meta;
       if (!meta?.regularMarketPrice) throw new Error("sem preço");
-      const prevClose = meta.chartPreviousClose ?? meta.previousClose;
+      // o fechamento do dia anterior: "chartPreviousClose" é o de antes dos 5 dias (daria a variação da semana)
+      const closes = ((y.chart.result[0].indicators?.quote?.[0]?.close ?? []) as (number | null)[]).filter((c) => c != null) as number[];
+      const prevClose = closes.length > 1 ? closes[closes.length - 2] : null;
       return { price: meta.regularMarketPrice, ch: prevClose ? (meta.regularMarketPrice / prevClose - 1) * 100 : 0 };
     });
     if (q) quotes[t] = { ...q, at: now };
+  }
+  const stale = want.funds.filter((c) => now - (quotes[c]?.at ?? 0) > FUND_EVERY);
+  if (stale.length) {
+    const got = await attempt("cotas de fundos (CVM)", () => fetchFunds(stale, now));
+    for (const [k, q] of got ?? []) quotes[k] = { ...q, at: now };
   }
   if (Object.keys(quotes).length) m.quotes = quotes;
 

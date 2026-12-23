@@ -1,7 +1,11 @@
 // Peças da interface usadas em todas as telas.
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, type KeyboardEvent as ReactKeyboardEvent, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { monthLabel, shiftMonth } from "../domain/dates.ts";
+import { isAsset } from "../domain/assets.ts";
+import { accountLabel } from "../domain/banks.ts";
 import { brl, evalMoney } from "../domain/money.ts";
+import { type PadKey, pressKey } from "../domain/pad.ts";
 import type { Account, Category } from "../domain/types.ts";
 import type { SyncState } from "../data/repo.ts";
 import { Icon } from "./icons.tsx";
@@ -17,9 +21,35 @@ export function Amount({ cents, className = "" }: { cents: number; className?: s
   return <Money cents={cents} sign className={`${cents > 0 ? "pos" : ""} ${className}`} />;
 }
 
+const FIELD = "input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]), select, textarea";
+
 export function Sheet({ title, onClose, children, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  // no computador: abre já no primeiro campo, com o conteúdo selecionado, e ao fechar volta para onde estava
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const from = document.activeElement as HTMLElement | null;
+    const el = box.current!;
+    if (!isTouch) {
+      if (!el.contains(document.activeElement)) (el.querySelector<HTMLElement>(FIELD) ?? el.querySelector<HTMLElement>("button.btn.primary"))?.focus();
+      const a = document.activeElement;
+      if (a instanceof HTMLInputElement && el.contains(a) && a.value) a.select();
+    }
+    return () => { if (!isTouch && from?.isConnected) from.focus({ preventScroll: true }); };
+  }, []);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      const el = box.current!;
+      const sheets = document.querySelectorAll(".sheet");
+      if (sheets[sheets.length - 1] !== el) return; // só a janela de cima responde
+      if (e.key === "Escape") onClose();
+      if (e.key !== "Tab") return;
+      // o Tab dá a volta dentro da janela, sem ir parar na página de trás
+      const all = [...el.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea")].filter((x) => x.tabIndex >= 0 && !(x as HTMLButtonElement).disabled && x.offsetParent !== null);
+      const at = all.indexOf(document.activeElement as HTMLElement);
+      if (!all.length || (e.shiftKey ? at > 0 : at >= 0 && at < all.length - 1)) return;
+      e.preventDefault();
+      all[e.shiftKey ? all.length - 1 : 0].focus();
+    };
     addEventListener("keydown", k);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -30,10 +60,10 @@ export function Sheet({ title, onClose, children, wide }: { title: ReactNode; on
   }, [onClose]);
   return (
     <div className="sheet-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`sheet ${wide ? "wide" : ""}`} role="dialog" aria-modal="true">
+      <div ref={box} className={`sheet ${wide ? "wide" : ""}`} role="dialog" aria-modal="true">
         <div className="sheet-head">
           <h2>{title}</h2>
-          <button className="icon-btn sm" onClick={onClose} aria-label="Fechar"><Icon name="X" size={18} /></button>
+          <button className="icon-btn sm" onClick={onClose} aria-label="Fechar" title="Fechar (Esc)"><Icon name="X" size={18} /></button>
         </div>
         {children}
       </div>
@@ -41,36 +71,63 @@ export function Sheet({ title, onClose, children, wide }: { title: ReactNode; on
   );
 }
 
-/** Campo de dinheiro grande. Guarda o texto; o valor sai em centavos (ou null). Aceita conta: 15,99+2, 3×4,50. */
-export function MoneyInput({ value, onChange, autoFocus, label = "Valor" }: { value: string; onChange: (v: string) => void; autoFocus?: boolean; label?: string }) {
-  const [focus, setFocus] = useState(false);
+export const isTouch = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
+
+const PAD: [PadKey, string, string][] = [
+  ["7", "7", ""], ["8", "8", ""], ["9", "9", ""], ["/", "÷", "dividido"], ["apaga", "⌫", "apagar"],
+  ["4", "4", ""], ["5", "5", ""], ["6", "6", ""], ["×", "×", "vezes"], ["limpa", "C", "limpar tudo"],
+  ["1", "1", ""], ["2", "2", ""], ["3", "3", ""], ["-", "−", "menos"],
+  ["0", "0", ""], [",", ",", "vírgula"], ["+", "+", "mais"],
+];
+
+/**
+ * Campo de dinheiro grande. Guarda o texto; o valor sai em centavos (ou null). Aceita conta: 15,99+2, 3×4,50.
+ * `pad` = teclado de números sempre aberto. Sem ele, no celular o teclado abre ao tocar no campo (no lugar do teclado
+ * do sistema, que não tem + − × ÷); no computador não abre nada: é só digitar a conta no teclado de verdade.
+ */
+export function MoneyInput({ value, onChange, autoFocus, label = "Valor", pad = false }: { value: string; onChange: (v: string) => void; autoFocus?: boolean; label?: string; pad?: boolean }) {
+  const [open, setOpen] = useState(pad);
   const ref = useRef<HTMLInputElement>(null);
+  const used = useRef(false); // já esteve no campo: respeita onde está o cursor
   const isCalc = /\d\s*[+\-*/x×÷]/.test(value);
   const result = isCalc ? evalMoney(value) : null;
-  const put = (op: string) => {
-    const v = value.replace(/[+\-*/x×÷]\s*$/, "") + op;
-    onChange(v);
-    requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(v.length, v.length); } });
+  const put = (key: PadKey) => {
+    const el = ref.current!;
+    const r = pressKey(value, key, used.current ? el.selectionStart ?? value.length : value.length, used.current ? el.selectionEnd ?? value.length : value.length);
+    used.current = true;
+    flushSync(() => onChange(r.value)); // na hora: quem toca rápido não pode achar o cursor no lugar velho
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(r.at, r.at);
   };
   const finish = () => { if (isCalc && result != null && result > 0) onChange(centsToInput(result)); };
+  // recolhe só quando outro campo é usado (se recolhesse ao tocar num botão, o botão fugia do dedo)
+  useEffect(() => {
+    if (pad || !open) return;
+    const on = (e: FocusEvent) => {
+      const t = e.target as HTMLElement;
+      if (t !== ref.current && t.matches?.("input:not([type=checkbox]), select, textarea")) setOpen(false);
+    };
+    addEventListener("focusin", on);
+    return () => removeEventListener("focusin", on);
+  }, [pad, open]);
   return (
     <div className="money-wrap">
       <label className="money-input">
         <span>R$</span>
         <input
-          ref={ref} inputMode="decimal" placeholder="0,00" aria-label={label} value={value} autoFocus={autoFocus}
-          onFocus={() => setFocus(true)} onBlur={() => { setFocus(false); finish(); }}
-          onChange={(e) => onChange(e.target.value.replace(/[^\d,.+\-*/x×÷]/g, "").replace(/x/g, "×"))}
+          ref={ref} inputMode={isTouch ? "none" : "decimal"} placeholder="0,00" aria-label={label} value={value} autoFocus={autoFocus} autoComplete="off"
+          onFocus={() => { used.current = true; setOpen(true); }} onBlur={finish}
+          onChange={(e) => onChange(e.target.value.replace(/[^\d,.+\-*/x×÷]/g, "").replace(/x|\*/g, "×"))}
         />
+        {isCalc && <b className="calc-result" aria-live="polite">{result != null ? `= ${brl(result).replace("R$", "").trim()}` : "…"}</b>}
       </label>
-      {isCalc && <div className="calc-result" aria-live="polite">{result != null ? `= ${brl(result)}` : "conta incompleta"}</div>}
-      {focus && (
-        <div className="calc-keys" role="group" aria-label="Fazer conta">
-          {([["+", "+"], ["−", "-"], ["×", "×"], ["÷", "/"]] as const).map(([l, op]) => (
-            <button key={l} type="button" className="chip" aria-label={{ "+": "mais", "−": "menos", "×": "vezes", "÷": "dividido" }[l]}
-              onPointerDown={(e) => e.preventDefault()} onClick={() => put(op)}>{l}</button>
+      {open && (pad || isTouch) && (
+        // fora do Tab: quem usa teclado digita direto e o Tab já vai para o próximo campo
+        <div className="pad" role="group" aria-label="Teclado de números" onPointerDown={(e) => e.preventDefault()}>
+          {PAD.map(([k, l, name]) => (
+            <button key={k} type="button" tabIndex={-1} className={"0123456789,".includes(k) ? "" : `op ${k === "apaga" || k === "limpa" ? "del" : ""}`} data-k={k} aria-label={name || undefined} onClick={() => put(k)}>{l}</button>
           ))}
-          {isCalc && result != null && result > 0 && <button type="button" className="chip on" onPointerDown={(e) => e.preventDefault()} onClick={finish}>= {brl(result)}</button>}
+          <button type="button" tabIndex={-1} className="op eq" data-k="=" aria-label="igual" disabled={!isCalc || result == null} onClick={finish}>=</button>
         </div>
       )}
     </div>
@@ -82,11 +139,24 @@ export const centsOf = (s: string) => {
 };
 export const centsToInput = (c: number | null | undefined) => (c ? (Math.abs(c) / 100).toFixed(2).replace(".", ",") : "");
 
+/** Grupo de botões em que se escolhe um: o Tab para uma vez só e as setas trocam a escolha (como nos programas do computador). */
+export function pickKeys(e: ReactKeyboardEvent<HTMLElement>) {
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+  if (!step) return;
+  const btns = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[role=radio]")];
+  const i = btns.indexOf(document.activeElement as HTMLButtonElement);
+  if (i < 0) return;
+  e.preventDefault();
+  const next = btns[(i + step + btns.length) % btns.length];
+  next.focus();
+  if (next.getAttribute("aria-checked") !== "true") next.click();
+}
+
 export function Seg<T extends string>({ value, options, onChange, className }: { value: T; options: [T, string][]; onChange: (v: T) => void; className?: string }) {
   return (
-    <div className={`seg ${className ?? ""}`} role="radiogroup">
-      {options.map(([v, l]) => (
-        <button key={v} type="button" role="radio" aria-checked={value === v} className={value === v ? "on" : ""} onClick={() => onChange(v)}>{l}</button>
+    <div className={`seg ${className ?? ""}`} role="radiogroup" onKeyDown={pickKeys}>
+      {options.map(([v, l], i) => (
+        <button key={v} type="button" role="radio" aria-checked={value === v} tabIndex={value === v || (i === 0 && !options.some(([o]) => o === value)) ? 0 : -1} className={value === v ? "on" : ""} onClick={() => onChange(v)}>{l}</button>
       ))}
     </div>
   );
@@ -113,8 +183,9 @@ export function CategoryPicker({ categories, value, onChange, kind }: { categori
   const list = kind ? categories.filter((c) => c.kind === kind) : categories;
   return (
     <>
-      {list.map((c) => (
-        <button key={c.id} type="button" className={`chip c-${c.color} ${value === c.id ? "on" : ""}`} onClick={() => onChange(value === c.id ? null : c.id)}>
+      {list.map((c, i) => (
+        <button key={c.id} type="button" role="radio" aria-checked={value === c.id} tabIndex={value === c.id || (i === 0 && !list.some((x) => x.id === value)) ? 0 : -1}
+          className={`chip c-${c.color} ${value === c.id ? "on" : ""}`} onClick={() => onChange(value === c.id ? null : c.id)}>
           <Icon name={c.icon} size={16} /> {c.name}
         </button>
       ))}
@@ -133,10 +204,11 @@ export function CategorySelect({ categories, value, onChange, kind, empty = "Sem
   );
 }
 
+/** Contas para receber ou pagar. Cripto, ação e fundo ficam de fora: neles se compra e se vende (Investimentos). */
 export function AccountSelect({ accounts, value, onChange, filter }: { accounts: Account[]; value: string; onChange: (id: string) => void; filter?: (a: Account) => boolean }) {
   return (
     <select className="select" value={value} onChange={(e) => onChange(e.target.value)}>
-      {accounts.filter((a) => !a.archived && (!filter || filter(a))).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+      {accounts.filter((a) => a.id === value || (!a.archived && !isAsset(a) && (!filter || filter(a)))).map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
     </select>
   );
 }

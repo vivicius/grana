@@ -1,5 +1,6 @@
 // O que o robô decide fazer, sem nenhum acesso à rede (por isso dá para testar).
 import type { Account, Bill, BillInstance, Category, Market, Settings, Tx } from "../src/domain/types.ts";
+import { assetName, isAsset, priceOf, tickerOf } from "../src/domain/assets.ts";
 import { balanceOf, monthSummary } from "../src/domain/balances.ts";
 import { amountOf, chargeForBill, instancesFor, payBillTx, shouldAutoDebit } from "../src/domain/bills.ts";
 import { addDays, dayLabel, daysBetween, monthName, monthOf } from "../src/domain/dates.ts";
@@ -9,6 +10,7 @@ import { countsForDay, DAY_LIMIT_TAG, dayBalance, dayLimitNote, dayLimitOf } fro
 import { boletoNotice } from "../src/domain/boletos.ts";
 import { boletoNote, launchNote, notificationTx } from "../src/domain/notify.ts";
 import type { InboxItem, Rule } from "../src/domain/types.ts";
+import type { Wanted } from "./sources.ts";
 import { businessDaysBetween, dailyYield, yieldId } from "../src/domain/yields.ts";
 
 export interface Data {
@@ -56,17 +58,17 @@ export function planDaily(d: Data, today: string, now: number): { writes: Write[
     }
   }
 
-  // 2) Bitcoin e ações: o saldo acompanha o preço do dia (a diferença fica registrada como ganho ou perda)
+  // 2) criptos, ações e fundos: o saldo acompanha o preço do dia (a diferença fica registrada como ganho ou perda)
   for (const a of d.accounts) {
-    if ((a.type !== "cripto" && a.type !== "acao") || !a.qty || a.archived) continue;
-    const price = a.type === "cripto" ? d.market?.btc?.brl : d.market?.quotes?.[a.ticker ?? ""]?.price;
+    if (!isAsset(a) || !a.qty || a.archived) continue;
+    const price = priceOf(a, d.market)?.brl;
     if (!price) continue;
     const id = `val_${a.id}_${today}`;
     const diff = Math.round(a.qty * price * 100) - balanceOf(a, txs.filter((t) => t.id !== id), today);
     if (Math.abs(diff) < 1) continue;
     addTx({
       id, date: today, amount: diff, accountId: a.id, kind: "rendimento", categoryId: null,
-      description: "Variação do preço", name: a.type === "cripto" ? "Variação do Bitcoin" : `Variação ${a.ticker}`,
+      description: "Variação do preço", name: a.type === "cripto" ? `Variação do ${assetName("cripto", tickerOf(a))}` : a.type === "fundo" ? `Variação ${a.name}` : `Variação ${a.ticker}`,
       status: "ok", source: "robo", createdAt: now,
     });
   }
@@ -137,12 +139,26 @@ export function planDaily(d: Data, today: string, now: number): { writes: Write[
   return { writes, notes };
 }
 
+/** Tudo que alguém tem e precisa de cotação, sem repetir. */
+export function wantedOf(accounts: Account[]): Wanted {
+  const pick = (type: Account["type"], skip = "") => [...new Set(accounts.filter((a) => a.type === type && !a.archived).map(tickerOf).filter((t) => t && t !== skip))].sort();
+  return { tickers: pick("acao"), coins: pick("cripto", "BTC"), funds: pick("fundo") };
+}
+
+/** O painel de cada pessoa leva só as cotações do que é dela (o que um tem não aparece para o outro). */
+export function marketFor(all: Market, accounts: Account[]): Market {
+  const w = wantedOf(accounts);
+  const only = <T>(o: Record<string, T> | undefined, keys: string[]) => Object.fromEntries(keys.filter((k) => o?.[k]).map((k) => [k, o![k]]));
+  const { coins: _c, quotes: _q, ...rest } = all;
+  return { ...rest, coins: only(all.coins, w.coins), quotes: only(all.quotes, [...w.tickers, ...w.funds]) };
+}
+
 export interface PhoneData {
   accounts: Account[]; txs: Tx[]; rules: Rule[]; categories: Category[]; inbox: InboxItem[]; settings: Settings | null;
   bills?: Bill[]; billInstances?: BillInstance[]; // a cobrança de uma conta fixa paga a conta (não vira outro gasto)
 }
 
-/** Notificações do Nubank que o celular mandou: vira lançamento, sai da caixa de entrada e avisa sem som. */
+/** Notificações dos bancos que o celular mandou: vira lançamento, sai da caixa de entrada e avisa sem som. */
 export function planPhone(d: PhoneData, today: string): { txs: Tx[]; removes: string[]; notes: Note[]; bills: BillInstance[] } {
   let txs = d.txs;
   let insts = d.billInstances ?? [];
@@ -168,7 +184,13 @@ export function planPhone(d: PhoneData, today: string): { txs: Tx[]; removes: st
     if (r.status !== "lancar") continue;
     out.push(r.tx);
     txs = [...txs, r.tx];
-    if (r.peer) { out.push(r.peer); txs = [...txs, r.peer]; } // pagamento da fatura: a ponta do cartão
+    if (r.peer) { // a outra ponta: fatura no cartão, ou o Pix que saiu do outro banco seu (que já estava lançado e muda)
+      const id = r.peer.id;
+      const i = out.findIndex((t) => t.id === id);
+      if (i >= 0) out.splice(i, 1);
+      out.push(r.peer);
+      txs = [...txs.filter((t) => t.id !== id), r.peer];
+    }
     if (r.billPaid) {
       changedBills.push(r.billPaid);
       insts = [...insts.filter((i) => i.id !== r.billPaid!.id), r.billPaid];

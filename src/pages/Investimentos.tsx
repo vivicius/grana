@@ -1,19 +1,28 @@
 import { useMemo, useState } from "react";
 import { useStore } from "../data/store.tsx";
+import { isAsset, priceOf, unitOf } from "../domain/assets.ts";
 import { balanceOf } from "../domain/balances.ts";
 import { addDays, dayLabel, monthOf, monthShort, shiftMonth } from "../domain/dates.ts";
 import { type AssetPerf, assetPerf, INVEST_TYPES, investedForGain, yieldByMonth } from "../domain/invest.ts";
 import { brl, usd } from "../domain/money.ts";
+import { position, priceFmt, qtyFmt, tracked } from "../domain/trades.ts";
 import type { Account } from "../domain/types.ts";
+import { AccountSheet } from "../ui/AccountSheet.tsx";
+import { AssetSheet, CsvButton, PasteSheet, PositionsTable, TradesTable } from "../ui/AssetTables.tsx";
 import { Columns, LineChart, Pie, type PieSlice } from "../ui/charts.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { MoveSheet } from "../ui/MoveSheet.tsx";
+import { useUi } from "../ui/Shell.tsx";
 import { AccDot, Bar, centsOf, centsToInput, Money, MoneyInput, Seg, Sheet, useToast } from "../ui/kit.tsx";
 
-const GROUPS: [string, string][] = [["caixinha", "Caixinhas"], ["tesouro", "Tesouro Direto"], ["acao", "Ações e BDRs"], ["cripto", "Cripto"]];
+const GROUPS: [string, string][] = [["caixinha", "Caixinhas"], ["tesouro", "Tesouro Direto"], ["acao", "Ações e fundos da bolsa"], ["fundo", "Fundos de investimento"], ["cripto", "Cripto"]];
 
 export default function Investimentos() {
   const s = useStore();
+  const { openTrade } = useUi();
+  const [detail, setDetail] = useState<Account | null>(null);
+  const [paste, setPaste] = useState(false);
+  const [newPocket, setNewPocket] = useState(false);
   const [act, setAct] = useState<{ acc: Account; mode: "guardar" | "resgatar" | "valor" } | null>(null);
   const accs = s.accounts.filter((a) => INVEST_TYPES.includes(a.type) && !a.archived);
   const cdiYear = s.market?.cdi?.annualPct;
@@ -53,19 +62,56 @@ export default function Investimentos() {
   const sign = (c: number) => `${c > 0 ? "+" : c < 0 ? "−" : ""}${brl(Math.abs(c))}`;
   const pct = (x: number | null) => x == null ? "" : `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x * 100).toFixed(1).replace(".", ",")}%`;
 
+  const assets = accs.filter(isAsset);
+  const pocket = assets.reduce((t, a) => { const p = position(a.trades); return t + p.realized + p.income; }, 0); // vendas já feitas e dividendos
+  const newBtn = (cls = "") => <button className={`btn primary ${cls}`} title="Atalho: tecla C" onClick={() => openTrade({ side: "compra", many: true })}><Icon name="Plus" size={17} /> Compra ou venda</button>;
+  const sheets = (
+    <>
+      {detail && !act && <AssetSheet acc={detail} onClose={() => setDetail(null)} onValue={(a) => setAct({ acc: a, mode: "valor" })} />}
+      {paste && <PasteSheet onClose={() => setPaste(false)} />}
+      {newPocket && <AccountSheet acc={null} type="caixinha" onClose={() => setNewPocket(false)} />}
+      {act && (act.mode === "valor" ? <ValueSheet acc={act.acc} onClose={() => setAct(null)} /> : <MoveSheet mode={act.mode === "guardar" ? "guardar" : "pegar"} pocketId={act.acc.id} onClose={() => setAct(null)} />)}
+    </>
+  );
+  if (!accs.length) {
+    return (
+      <div className="stack">
+        <h1 className="desk-only">Investimentos</h1>
+        <section className="card stack">
+          <h2>Nada por aqui ainda</h2>
+          <p style={{ margin: 0 }}>Comprou cripto, ação, fundo imobiliário ou fundo de investimento? Lance a compra: o que foi, quando, quanto e por quanto. A cotação e o lucro eu acompanho.</p>
+          <div className="row wrap">{newBtn()}<button className="btn" onClick={() => setPaste(true)}><Icon name="UploadSimple" size={17} /> Trazer da planilha</button><button className="btn" onClick={() => setNewPocket(true)}><Icon name="PiggyBank" size={17} /> Criar caixinha ou poupança</button></div>
+        </section>
+        {sheets}
+      </div>
+    );
+  }
+
   return (
     <div className="stack">
-      <h1 className="desk-only">Investimentos</h1>
+      <div className="between wrap"><h1 className="desk-only">Investimentos</h1><div className="row wrap grow-mobile">{newBtn()}</div></div>
       <div className="dash">
         <section className="card block c-menta s12" aria-label="Resumo dos investimentos">
           <div className="inv-hero">
             <div><p className="kicker">Investido hoje</p><div className="huge"><Money cents={total} /></div></div>
-            <div><p className="kicker">Lucro total</p><div className="big">{sign(gain)}</div><div className="small">{pct(invested > 0 ? gain / invested : null)} sobre {brl(invested)}</div></div>
+            <div><p className="kicker">{pocket ? "Lucro do que você tem" : "Lucro total"}</p><div className="big">{sign(gain)}</div><div className="small">{pct(invested > 0 ? gain / invested : null)} sobre {brl(invested)}{pocket ? <><br />mais {sign(pocket)} já no bolso</> : null}</div></div>
             <div><p className="kicker">Lucro em {monthShort(month)}</p><div className="big">{sign(monthGain)}</div><div className="small">{unknownMonth ? `${unknownMonth} sem histórico do mês` : "juros + valorização"}</div></div>
             <div><p className="kicker">CDI</p><div className="big">{cdiYear ? `${cdiYear.toFixed(2).replace(".", ",")}%` : "—"}</div><div className="small">ao ano</div></div>
           </div>
         </section>
 
+        {s.advanced && assets.length > 0 && (
+          <>
+            <section className="card s12" aria-label="O que você tem">
+              <div className="card-head"><h2>O que você tem</h2><span className="muted small desk-only">clique numa linha para ver as compras</span></div>
+              <PositionsTable accs={assets} onOpen={setDetail} />
+            </section>
+            <section className="card s12" aria-label="Compras e vendas">
+              <div className="card-head wrap"><h2>Compras e vendas</h2><div className="row wrap" style={{ gap: 6 }}><button className="btn sm" onClick={() => setPaste(true)}><Icon name="UploadSimple" size={15} /> Trazer planilha</button><CsvButton accs={assets} /></div></div>
+              <TradesTable accs={assets} />
+            </section>
+          </>
+        )}
         <div className="dash-col s7">
           <section className="card" aria-label="Lucro por investimento">
             <div className="card-head"><h2>Quem está dando lucro</h2></div>
@@ -82,16 +128,16 @@ export default function Investimentos() {
                 );
               })}
             </ul>
-            {anySinceStart && <p className="muted tiny" style={{ marginBottom: 0 }}>Sem o valor que você investiu, o lucro conta desde {dayLabel(accs.reduce((m, a) => (a.initialDate < m ? a.initialDate : m), s.today))}, quando o app começou. Em “Atualizar”, informe o lucro ou prejuízo que o app do banco mostra para ver o resultado desde a compra.</p>}
+            {anySinceStart && <p className="muted tiny" style={{ marginBottom: 0 }}>Sem o valor que você investiu, o lucro conta desde {dayLabel(accs.filter((a) => perf.get(a.id)!.sinceStart).reduce((m, a) => (a.initialDate < m ? a.initialDate : m), s.today))}, quando o app começou. Em “Atualizar”, informe o lucro ou prejuízo que o app do banco mostra para ver o resultado desde a compra.</p>}
           </section>
 
           {GROUPS.map(([type, label]) => {
             const list = accs.filter((a) => a.type === type);
-            if (!list.length) return null;
+            if (!list.length || (s.advanced && isAsset(list[0]))) return null; // no avançado, já está na tabela
             return (
               <section key={type} className="card">
                 <div className="card-head"><h2>{label}</h2><b className="small"><Money cents={list.reduce((t, a) => t + s.value(a.id), 0)} /></b></div>
-                <ul className="list">{list.map((a) => <AssetRow key={a.id} acc={a} perf={perf.get(a.id)!} onAct={(mode) => setAct({ acc: a, mode })} />)}</ul>
+                <ul className="list">{list.map((a) => <AssetRow key={a.id} acc={a} perf={perf.get(a.id)!} onAct={(mode) => setAct({ acc: a, mode })} onOpen={() => setDetail(a)} />)}</ul>
               </section>
             );
           })}
@@ -105,7 +151,7 @@ export default function Investimentos() {
           <section className="card" aria-label="Rendimentos por mês">
             <div className="card-head"><h2>Rendimentos por mês</h2></div>
             <Columns rows={months.map((m, i) => ({ label: monthShort(m), values: [Math.max(0, yields[i])], key: m }))} active={5} series={[{ key: "y", label: "Rendeu", color: "menta" }]} height={150} />
-            <p className="muted tiny" style={{ margin: "6px 0 0" }}>Juros das caixinhas (lançados pelo robô) e valorização que você atualizou à mão. Ação e Bitcoin seguem a cotação e não entram aqui.</p>
+            <p className="muted tiny" style={{ margin: "6px 0 0" }}>Juros das caixinhas (lançados pelo robô) e valorização que você atualizou à mão. Ação, fundo e cripto seguem a cotação e não entram aqui.</p>
           </section>
           <section className="card" aria-label="Patrimônio">
             <div className="card-head"><h2>Patrimônio</h2><span className="muted small">conta + investimentos</span></div>
@@ -114,20 +160,21 @@ export default function Investimentos() {
         </div>
       </div>
       <p className="muted tiny">Caixinhas: o rendimento é uma estimativa (saldo × CDI do dia × % do CDI, em dias úteis), lançada todo dia pelo robô. O valor exato está no app do banco: se divergir, use “Atualizar”.</p>
-      {act && (act.mode === "valor" ? <ValueSheet acc={act.acc} onClose={() => setAct(null)} /> : <MoveSheet mode={act.mode === "guardar" ? "guardar" : "pegar"} pocketId={act.acc.id} onClose={() => setAct(null)} />)}
+      {sheets}
     </div>
   );
 }
 
-function AssetRow({ acc, perf, onAct }: { acc: Account; perf: AssetPerf; onAct: (m: "guardar" | "resgatar" | "valor") => void }) {
+function AssetRow({ acc, perf, onAct, onOpen }: { acc: Account; perf: AssetPerf; onAct: (m: "guardar" | "resgatar" | "valor") => void; onOpen: () => void }) {
   const s = useStore();
+  const { openTrade } = useUi();
+  const price = priceOf(acc, s.prices);
   const value = s.value(acc.id);
   const cdi = s.market?.cdi?.annualPct;
   const monthly = acc.type === "caixinha" && cdi && acc.cdiPct ? Math.round(value * (Math.pow(1 + cdi / 100, 1 / 12) - 1) * (acc.cdiPct / 100)) : null;
   const gain = perf.gain;
   const detail = acc.type === "caixinha" ? `${acc.cdiPct ?? 100}% do CDI${monthly ? ` · ~${brl(monthly)}/mês` : ""}`
-    : acc.type === "cripto" ? (acc.qty ? `${acc.qty.toLocaleString("pt-BR", { maximumFractionDigits: 8 })} BTC${s.btc ? ` · ${usd((acc.qty) * s.btc.usd)}` : ""}` : "quantidade a definir")
-    : acc.type === "acao" ? (acc.qty ? `${acc.qty.toLocaleString("pt-BR", { maximumFractionDigits: 4 })} cotas${acc.ticker && s.market?.quotes?.[acc.ticker] ? ` · ${brl(Math.round(s.market.quotes[acc.ticker].price * 100))} cada` : ""}` : acc.ticker ?? "")
+    : isAsset(acc) ? (acc.qty ? `${qtyFmt(acc.qty)} ${unitOf(acc)}${acc.type === "cripto" && price?.usd ? ` · ${usd(acc.qty * price.usd)}` : price ? ` · ${priceFmt(price.brl)} cada` : ""}` : tracked(acc) ? "vendeu tudo" : "quantidade a definir")
     : "atualize pelo valor do app do banco";
   return (
     <li>
@@ -137,9 +184,19 @@ function AssetRow({ acc, perf, onAct }: { acc: Account; perf: AssetPerf; onAct: 
         <span className="amt"><Money cents={value} />{gain !== 0 && <small className={gain > 0 ? "pos" : "neg"}>{gain > 0 ? "▲ +" : "▼ −"}{brl(Math.abs(gain))} {perf.sinceStart ? "desde o início" : "de lucro"}</small>}</span>
         {acc.goal ? <div style={{ flexBasis: "100%", paddingLeft: 41 }}><Bar value={value} max={acc.goal} color={acc.color} /><span className="muted tiny">meta {brl(acc.goal)} · {Math.round((value / acc.goal) * 100)}%</span></div> : null}
         <div className="row inv-acts">
-          <button className="btn sm" onClick={() => onAct("guardar")}><Icon name="ArrowUpRight" size={14} /> Guardar</button>
-          <button className="btn sm" onClick={() => onAct("resgatar")}><Icon name="ArrowDownLeft" size={14} /> Pegar</button>
-          <button className="btn sm ghost" onClick={() => onAct("valor")}><Icon name="PencilSimple" size={14} /> Atualizar</button>
+          {isAsset(acc) ? (
+            <>
+              <button className="btn sm" onClick={() => openTrade({ acc, side: "compra" })}><Icon name="Plus" size={14} /> Comprei</button>
+              <button className="btn sm" onClick={() => openTrade({ acc, side: "venda" })}><Icon name="ArrowUpRight" size={14} /> Vendi</button>
+              <button className="btn sm ghost" onClick={onOpen}><Icon name="ListBullets" size={14} /> Detalhes</button>
+            </>
+          ) : (
+            <>
+              <button className="btn sm" onClick={() => onAct("guardar")}><Icon name="ArrowUpRight" size={14} /> Guardar</button>
+              <button className="btn sm" onClick={() => onAct("resgatar")}><Icon name="ArrowDownLeft" size={14} /> Pegar</button>
+              <button className="btn sm ghost" onClick={() => onAct("valor")}><Icon name="PencilSimple" size={14} /> Atualizar</button>
+            </>
+          )}
         </div>
       </div>
     </li>
@@ -158,7 +215,7 @@ function ValueSheet({ acc, onClose }: { acc: Account; onClose: () => void }) {
   const [how, setHow] = useState<"resultado" | "investido">(acc.invested == null ? "resultado" : "investido");
   const [side, setSide] = useState<"lucro" | "prejuizo">("prejuizo");
   const [res, setRes] = useState("");
-  const priced = acc.type === "cripto" || (acc.type === "acao" && !!acc.ticker && !!s.market?.quotes?.[acc.ticker]);
+  const priced = acc.type === "cripto" || !!priceOf(acc, s.prices);
   const cents = centsOf(v);
   const pctNum = Number(cdiPct.replace(",", "."));
   const pctOk = acc.type !== "caixinha" || (pctNum > 0 && pctNum <= 300);
@@ -184,7 +241,7 @@ function ValueSheet({ acc, onClose }: { acc: Account; onClose: () => void }) {
       <form className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
         {priced ? (
           <>
-            <label className="field"><span>Quantidade ({acc.type === "cripto" ? "BTC" : "cotas"})</span>
+            <label className="field"><span>Quantidade ({unitOf(acc)})</span>
               <input className="input" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value.replace(/[^\d,.]/g, ""))} />
             </label>
             <p className="muted small" style={{ margin: 0 }}>O valor segue a cotação automaticamente. Veja a quantidade exata no app do banco.</p>

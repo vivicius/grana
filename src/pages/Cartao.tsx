@@ -17,11 +17,13 @@ export default function Cartao() {
   const s = useStore();
   const { arg, openTx } = useUi();
   const cards = s.accounts.filter((a) => a.type === "cartao" && !a.archived);
-  const [cardId, setCardId] = useState(cards[0]?.id ?? "");
+  // o endereço traz "cartão~mês", só o cartão, ou só o mês
+  const [argCard, argMonth] = arg?.includes("~") ? arg.split("~") : cards.some((c) => c.id === arg) ? [arg, null] : [null, arg];
+  const [cardId, setCardId] = useState((cards.find((c) => c.id === argCard) ?? cards[0])?.id ?? "");
   const card = s.accById.get(cardId);
   const invoices = useMemo(() => (card ? buildInvoices(card, s.txs, s.today) : []), [card, s.txs, s.today]);
   const openIdx = invoices.findIndex((i) => i.state === "aberta");
-  const [sel, setSel] = useState<string | null>(arg);
+  const [sel, setSel] = useState<string | null>(argMonth || null);
   const inv = invoices.find((i) => i.month === sel) ?? invoices[openIdx] ?? invoices[invoices.length - 1];
   const [paying, setPaying] = useState(false);
   const [view, setView] = useState<"cat" | "list">("cat");

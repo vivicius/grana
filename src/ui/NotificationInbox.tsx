@@ -2,6 +2,7 @@
 // O id do lançamento vem da notificação, então dois aparelhos abertos ao mesmo tempo não duplicam.
 import { useEffect, useRef } from "react";
 import { useStore } from "../data/store.tsx";
+import { accountLabel } from "../domain/banks.ts";
 import { brl } from "../domain/money.ts";
 import { boletoNotice, placeBoleto } from "../domain/boletos.ts";
 import { boletoNote, launchNote, notificationTx } from "../domain/notify.ts";
@@ -24,6 +25,7 @@ export function NotificationInbox() {
   const s = useStore();
   const toast = useToast();
   const seen = useRef(new Set<string>());
+  const label = (id: string) => { const a = s.accById.get(id); return a ? accountLabel(a) : ""; };
   useEffect(() => {
     if (!s.ready) return;
     const items = s.inbox.filter((i) => i.type === "notificacao" && !seen.current.has(i.id)).sort((a, b) => a.createdAt - b.createdAt);
@@ -31,6 +33,7 @@ export function NotificationInbox() {
     const txs = [...s.txs];
     let insts = s.billInstances;
     const added: Tx[] = [];
+    const undo: (() => void)[] = [];
     for (const it of items) {
       seen.current.add(it.id);
       const r = notificationTx(it, { accounts: s.accounts, rules: s.rules, categories: s.categories, txs, bills: s.bills, billInstances: insts });
@@ -56,14 +59,20 @@ export function NotificationInbox() {
       if (r.status === "lancar") {
         s.upsert("txs", r.tx);
         txs.push(r.tx);
-        if (r.peer) { s.upsert("txs", r.peer); txs.push(r.peer); } // pagamento da fatura: a ponta do cartão
+        undo.push(() => s.removeIds("txs", [r.tx.id]));
+        if (r.peer) { // a outra ponta: fatura no cartão, ou o Pix que saiu do outro banco seu (já estava lançado e muda)
+          const peer = r.peer, at = txs.findIndex((t) => t.id === peer.id), was = at >= 0 ? txs[at] : null;
+          s.upsert("txs", peer);
+          if (was) txs[at] = peer; else txs.push(peer);
+          undo.push(() => (was ? s.upsert("txs", was) : s.removeIds("txs", [peer.id])));
+        }
         added.push(r.tx);
         if (r.billPaid) { // é a cobrança de uma conta fixa: a conta do mês fica paga com este lançamento
           s.upsert("billInstances", r.billPaid);
           insts = [...insts.filter((i) => i.id !== r.billPaid!.id), r.billPaid];
         }
         const cat = r.tx.categoryId ? s.categories.find((c) => c.id === r.tx.categoryId)?.name ?? null : null;
-        const n = launchNote(r.tx, s.accById.get(r.tx.accountId)?.name ?? "", cat, !!r.billPaid);
+        const n = launchNote(r.tx, label(r.tx.accountId), cat, !!r.billPaid);
         phoneNotice(`ntf_${it.id}`, n.title, n.body, "./#/lancamentos");
       } else localStorage.removeItem(`grana:avisou:${it.id}`);
       s.remove("inbox", it.id);
@@ -72,9 +81,9 @@ export function NotificationInbox() {
     if (added.length) pushDayLimit(s.settings.dayLimits, txs, s.today, s.categories);
     if (added.length === 1) {
       const t = added[0];
-      toast(`Do celular: ${t.name} ${brl(Math.abs(t.amount))} (${s.accById.get(t.accountId)?.name ?? ""})`, () => s.removeIds("txs", [t.id]));
+      toast(`Do celular: ${t.name} ${brl(Math.abs(t.amount))} (${label(t.accountId)})`, () => undo.reverse().forEach((f) => f()));
     } else if (added.length > 1) {
-      toast(`Do celular: ${added.length} lançamentos`, () => s.removeIds("txs", added.map((t) => t.id)));
+      toast(`Do celular: ${added.length} lançamentos`, () => undo.reverse().forEach((f) => f()));
     }
   }, [s.ready, s.inbox, s.txs, s.accounts, s.rules, s.categories, s.bills, s.billInstances]); // eslint-disable-line react-hooks/exhaustive-deps
   // o mesmo boleto que o celular já avisou chegou pelo e-mail: só completa a conta (vencimento, código, Pix)

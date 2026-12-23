@@ -1,14 +1,17 @@
 // Estado do app: tudo que vem do banco + números derivados + ações. Nenhum saldo é gravado.
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { isAsset, priceOf, tickerOf } from "../domain/assets.ts";
 import { balanceOf, marketValue } from "../domain/balances.ts";
 import { billTxId, chargeForBill, payBillTx } from "../domain/bills.ts";
 import { addMonths, today as todayFn } from "../domain/dates.ts";
 import { finalizeImport } from "../domain/importer.ts";
 import { splitCents } from "../domain/money.ts";
+import { planDelete, planSave, type TradeOps } from "../domain/tradeplan.ts";
+import { tracked } from "../domain/trades.ts";
 import type {
-  Account, Bill, BillInstance, Category, InboxItem, Market, Rule, Settings, Shortcut, Tx, TxKind, TxSource,
+  Account, Bill, BillInstance, Category, InboxItem, Market, Rule, Settings, Shortcut, Trade, Tx, TxKind, TxSource,
 } from "../domain/types.ts";
-import { useLiveBtc, type LiveBtc } from "./live.ts";
+import { type LivePrice, useLivePrices } from "./live.ts";
 import type { Col, Op, Repo, Row, SyncState } from "./repo.ts";
 import type { ParsedBackup } from "./backup.ts";
 import { seedRows } from "./seed.ts";
@@ -37,9 +40,13 @@ export interface Store extends Collections {
   mode: Repo["kind"];
   today: string;
   settings: Settings;
-  market: Market | null;
+  market: Market | null; // o que o robô trouxe
+  prices: Market | null; // o mesmo, com as criptos ao vivo
+  advanced: boolean; // modo avançado (Ajustes > Geral)
+  gmail: boolean; // boletos e extratos do Gmail (só quem tem a tarefa do Claude)
+  who: string | null; // primeiro nome da conta Google
   sync: SyncState;
-  btc: LiveBtc | null; // ao vivo (ou a última cotação do robô)
+  btc: LivePrice | null; // ao vivo (ou a última cotação do robô)
   accById: Map<string, Account>;
   catById: Map<string, Category>;
   billById: Map<string, Bill>;
@@ -55,6 +62,9 @@ export interface Store extends Collections {
   toggleBill: (inst: BillInstance, bill: Bill | undefined, amount?: number | null, by?: "pai" | "fora") => Tx | null;
   setBillAmount: (inst: BillInstance, amount: number | null) => void;
   updateValue: (acc: Account, newValue: number) => void;
+  /** Lança ou muda uma compra/venda. `payFrom` = conta de onde saiu o dinheiro. Devolve o desfazer. */
+  saveTrade: (acc: Account, trade: Trade, payFrom: string | null, openingQty?: number | null) => () => void;
+  deleteTrade: (acc: Account, tradeId: string) => () => void;
   importTxs: (chosen: Tx[], projections: Tx[], rules: Rule[]) => void;
   upsert: <T extends { id: string }>(col: Col, row: T) => void;
   patch: (col: Col, id: string, data: Record<string, unknown>) => void;
@@ -76,7 +86,7 @@ export function useStore(): Store {
 const EMPTY: Collections = { accounts: [], txs: [], categories: [], bills: [], billInstances: [], rules: [], shortcuts: [], inbox: [] };
 const byOrder = <T extends { order: number }>(xs: T[]) => [...xs].sort((a, b) => a.order - b.order);
 
-export function StoreProvider({ repo, seed, children }: { repo: Repo; seed: boolean; children: ReactNode }) {
+export function StoreProvider({ repo, seed, name, children }: { repo: Repo; seed: boolean; name?: string | null; children: ReactNode }) {
   const [cols, setCols] = useState<Collections>(EMPTY);
   const [settings, setSettingsState] = useState<Settings>({ theme: "auto" });
   const [market, setMarket] = useState<Market | null>(null);
@@ -118,14 +128,25 @@ export function StoreProvider({ repo, seed, children }: { repo: Repo; seed: bool
     return () => clearInterval(t);
   }, []);
 
-  const live = useLiveBtc(ready);
-  const btc = useMemo<LiveBtc | null>(() => {
-    if (live?.usd) {
-      const brl = live.brl ?? (market?.usdbrl ? live.usd * market.usdbrl : null);
-      return { ...live, brl };
-    }
+  const coins = useMemo(() => [...new Set(cols.accounts.filter((a) => a.type === "cripto" && !a.archived).map(tickerOf))].sort(), [cols.accounts]);
+  const live = useLivePrices(coins, ready);
+  const btc = useMemo<LivePrice | null>(() => {
+    const b = live.BTC;
+    if (b?.usd) return { ...b, brl: b.brl ?? (market?.usdbrl ? b.usd * market.usdbrl : null) };
     return market?.btc ? { usd: market.btc.usd, brl: market.btc.brl, ch24: market.btc.ch24, at: market.updatedAt } : null;
   }, [live, market]);
+  const prices = useMemo<Market | null>(() => {
+    const more = Object.fromEntries(Object.entries(live).flatMap(([k, p]) => {
+      const brl = p.brl ?? (market?.usdbrl ? p.usd * market.usdbrl : null);
+      return k !== "BTC" && brl ? [[k, { usd: p.usd, brl, ch24: p.ch24, at: p.at }]] : [];
+    }));
+    if (!btc?.brl && !Object.keys(more).length) return market;
+    return {
+      ...(market ?? { updatedAt: 0 }),
+      ...(btc?.brl ? { btc: { ...(market?.btc ?? { ch24: 0 }), usd: btc.usd, brl: btc.brl, ch24: btc.ch24 } } : {}),
+      coins: { ...(market?.coins ?? {}), ...more },
+    };
+  }, [live, market, btc]);
 
   const derived = useMemo(() => {
     const accById = new Map(cols.accounts.map((a) => [a.id, a]));
@@ -133,30 +154,33 @@ export function StoreProvider({ repo, seed, children }: { repo: Repo; seed: bool
     const billById = new Map(cols.bills.map((b) => [b.id, b]));
     const bal = new Map<string, number>();
     for (const a of cols.accounts) bal.set(a.id, balanceOf(a, cols.txs, today));
-    const mk: Market | null = btc?.brl ? { ...(market ?? { updatedAt: 0 }), btc: { ...(market?.btc ?? { ch24: 0 }), usd: btc.usd, brl: btc.brl, ch24: btc.ch24 } } : market;
+    return { accById, catById, billById, bal };
+  }, [cols.accounts, cols.categories, cols.bills, cols.txs, today]);
+
+  // o preço muda toda hora; os saldos, não: contas separadas
+  const worth = useMemo(() => {
     const val = new Map<string, number>();
     let assets = 0, cardDebt = 0;
     for (const a of cols.accounts) {
       if (a.archived) continue;
-      const v = marketValue(a, bal.get(a.id) ?? 0, mk);
+      const v = marketValue(a, derived.bal.get(a.id) ?? 0, prices);
       val.set(a.id, v);
       if (a.type === "cartao") cardDebt += Math.max(0, -v);
       else assets += v;
     }
-    return { accById, catById, billById, bal, val, totals: { assets, cardDebt, net: assets - cardDebt } };
-  }, [cols.accounts, cols.categories, cols.bills, cols.txs, today, btc, market]);
+    return { val, totals: { assets, cardDebt, net: assets - cardDebt } };
+  }, [cols.accounts, derived, prices]);
 
-  // Bitcoin e ações sem quantidade: deduz uma vez pelo valor informado ÷ cotação do momento
+  // cripto, ação ou fundo sem quantidade: deduz uma vez pelo valor informado ÷ cotação do momento
   useEffect(() => {
     if (!ready) return;
     for (const a of cols.accounts) {
-      if (a.qty != null) continue;
+      if (a.qty != null || !isAsset(a) || tracked(a)) continue;
       const bal = derived.bal.get(a.id) ?? 0;
-      if (a.type === "cripto" && btc?.brl) repo.write([{ op: "patch", col: "accounts", id: a.id, data: { qty: +(bal / 100 / btc.brl).toFixed(8) } }]);
-      const q = a.type === "acao" && a.ticker ? market?.quotes?.[a.ticker] : null;
-      if (q) repo.write([{ op: "patch", col: "accounts", id: a.id, data: { qty: +(bal / 100 / q.price).toFixed(6) } }]);
+      const p = priceOf(a, prices);
+      if (p && bal > 0) repo.write([{ op: "patch", col: "accounts", id: a.id, data: { qty: +(bal / 100 / p.brl).toFixed(8) } }]);
     }
-  }, [ready, cols.accounts, btc?.brl, market?.quotes, derived.bal, repo]);
+  }, [ready, cols.accounts, prices, derived.bal, repo]);
 
   const store = useMemo<Store>(() => {
     const w = (ops: Op[]) => repo.write(ops);
@@ -280,6 +304,20 @@ export function StoreProvider({ repo, seed, children }: { repo: Repo; seed: bool
       } satisfies Tx)]);
     };
 
+    /** Grava a compra/venda e devolve como desfazer (volta a conta e os lançamentos como estavam). */
+    const applyTrade = (acc: Account, o: TradeOps): (() => void) => {
+      const was = derived.accById.get(acc.id);
+      const txWas = (id: string) => cols.txs.find((t) => t.id === id);
+      w([set("accounts", o.account), ...o.sets.map((t) => set("txs", t)), ...o.dels.map((id): Op => ({ op: "del", col: "txs", id }))]);
+      return () => w([
+        was ? set("accounts", was) : { op: "del", col: "accounts", id: acc.id },
+        ...[...o.sets.map((t) => t.id), ...o.dels].map((id): Op => { const t = txWas(id); return t ? set("txs", t) : { op: "del", col: "txs", id }; }),
+      ]);
+    };
+    const saveTrade: Store["saveTrade"] = (acc, trade, payFrom, openingQty) =>
+      applyTrade(acc, planSave(acc, trade, payFrom, { txs: cols.txs, accounts: cols.accounts, today, now: now(), newId }, openingQty));
+    const deleteTrade: Store["deleteTrade"] = (acc, id) => applyTrade(acc, planDelete(acc, id, { txs: cols.txs }));
+
     const importTxs: Store["importTxs"] = (chosen, projections, rules) => {
       const all = finalizeImport(chosen, projections);
       w([...all.map((t) => set("txs", t)), ...rules.map((r) => set("rules", r))]);
@@ -290,12 +328,15 @@ export function StoreProvider({ repo, seed, children }: { repo: Repo; seed: bool
       accounts: byOrder(cols.accounts),
       categories: byOrder(cols.categories),
       shortcuts: byOrder(cols.shortcuts),
-      ready, mode: repo.kind, today, settings, market, sync, btc,
+      ready, mode: repo.kind, today, settings, market, prices, sync, btc,
+      advanced: settings.mode === "avancado",
+      gmail: !!settings.gmail || cols.inbox.some((i) => i.type !== "notificacao") || cols.billInstances.some((i) => i.source === "claude"),
+      who: name?.trim().split(/\s+/)[0] || null,
       accById: derived.accById, catById: derived.catById, billById: derived.billById,
       balance: (id) => derived.bal.get(id) ?? 0,
-      value: (id) => derived.val.get(id) ?? derived.bal.get(id) ?? 0,
-      totals: derived.totals,
-      addTx, saveTx, deleteTx, transfer, toggleBill, setBillAmount, updateValue, importTxs,
+      value: (id) => worth.val.get(id) ?? derived.bal.get(id) ?? 0,
+      totals: worth.totals,
+      addTx, saveTx, deleteTx, transfer, toggleBill, setBillAmount, updateValue, saveTrade, deleteTrade, importTxs,
       upsert: (col, row) => w([set(col, row)]),
       patch: (col, id, data) => w([{ op: "patch", col, id, data }]),
       remove: (col, id) => w([{ op: "del", col, id }]),
@@ -307,7 +348,7 @@ export function StoreProvider({ repo, seed, children }: { repo: Repo; seed: bool
         w(ops);
       },
     };
-  }, [cols, ready, repo, today, settings, market, sync, btc, derived]);
+  }, [cols, ready, repo, today, settings, market, prices, sync, btc, derived, worth, name]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }

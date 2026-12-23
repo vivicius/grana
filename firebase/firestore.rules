@@ -1,26 +1,35 @@
 rules_version = '2';
 
 // Regras do banco do Grana. Cole no Console do Firebase > Firestore > Regras.
-// Troque os dois UIDs abaixo (Ajustes > Seus dados mostra o seu; o do carteiro aparece em Authentication).
+// Troque os dois UIDs e os e-mails abaixo (a versão preenchida fica só no seu computador, nunca no repositório).
 service cloud.firestore {
   match /databases/{database}/documents {
     function dono() { return "COLE_AQUI_O_SEU_UID"; }
     function carteiro() { return "COLE_AQUI_O_UID_DO_CARTEIRO"; }
+    // quem mais pode usar o Grana, pelo e-mail da conta Google (em minúsculas). Cada um só vê o que é seu.
+    function convidados() { return ["COLE_AQUI_O_EMAIL_1", "COLE_AQUI_O_EMAIL_2"]; }
 
-    function souDono(uid) { return request.auth != null && request.auth.uid == uid && uid == dono(); }
+    function convidado() {
+      return request.auth.token.get('email_verified', false) == true
+        && request.auth.token.get('email', '').lower() in convidados()
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    // a pasta users/<uid> é de quem entrou com aquele uid, e só entra quem é o dono ou foi convidado
+    function eu(uid) { return request.auth != null && request.auth.uid == uid && (uid == dono() || convidado()); }
     // toda gravação tem que carimbar a hora do servidor em "u" (é o que a sincronização usa)
     function carimbado() { return request.resource.data.u == request.time; }
 
     match /users/{uid}/{col}/{id} {
-      allow read: if souDono(uid)
+      allow read: if eu(uid)
         && col in ['accounts', 'txs', 'categories', 'bills', 'billInstances', 'rules', 'shortcuts', 'inbox'];
-      allow create, update: if souDono(uid)
+      allow create, update: if eu(uid)
         && col in ['accounts', 'txs', 'categories', 'bills', 'billInstances', 'rules', 'shortcuts', 'inbox']
         && carimbado(); // o id é o nome do documento (o app não repete o campo dentro dele)
-      allow delete: if souDono(uid);
+      allow delete: if eu(uid)
+        && col in ['accounts', 'txs', 'categories', 'bills', 'billInstances', 'rules', 'shortcuts', 'inbox'];
     }
 
-    // O carteiro (tarefa do Claude que lê o Gmail) só pode CRIAR itens na caixa de entrada.
+    // O carteiro (tarefa do Claude que lê o Gmail do dono) só pode CRIAR itens na caixa de entrada do dono.
     // Não lê nada, não altera, não apaga. Id repetido = já entregue (a criação é recusada).
     match /users/{uid}/inbox/{id} {
       allow create: if request.auth != null && request.auth.uid == carteiro() && uid == dono()
@@ -34,14 +43,16 @@ service cloud.firestore {
             || (request.resource.data.amount is int && request.resource.data.amount > 0 && request.resource.data.amount < 10000000));
     }
 
-    // O celular (MacroDroid) só pode CRIAR notificações na caixa de entrada, com a chave que o app gerou
+    // O celular (MacroDroid) só pode CRIAR notificações na caixa de entrada, com a chave que o app da pessoa gerou
     // (Ajustes > Notificações do celular). Sem login: quem não tem a chave não grava nada. Trocar a chave corta o acesso.
+    // Só existe chave na pasta de quem já entrou no app (dono ou convidado).
     function notificacaoDoCelular(uid, id) {
       let d = request.resource.data;
       let k = get(/databases/$(database)/documents/users/$(uid)/meta/settings).data.get('notifKey', '');
-      return uid == dono() && k is string && k.size() >= 32 && d.get('chave', '') == k
-        && d.keys().hasOnly(['type', 'chave', 'title', 'text', 'u'])
+      return k is string && k.size() >= 32 && d.get('chave', '') == k
+        && d.keys().hasOnly(['type', 'chave', 'app', 'title', 'text', 'u'])
         && d.type == 'notificacao'
+        && d.get('app', '') is string && d.get('app', '').size() < 100
         && d.get('title', '') is string && d.get('title', '').size() < 300
         && d.get('text', '') is string && d.get('text', '').size() < 2000
         && carimbado()
@@ -51,9 +62,9 @@ service cloud.firestore {
       allow create: if notificacaoDoCelular(uid, id);
     }
 
-    // settings: só o dono. market: o robô grava (pela conta de serviço, que não passa por aqui); o dono só lê.
-    match /users/{uid}/meta/settings { allow read, write: if souDono(uid); }
-    match /users/{uid}/meta/market { allow read: if souDono(uid); }
+    // settings: só a própria pessoa. market: o robô grava (pela conta de serviço, que não passa por aqui); a pessoa só lê.
+    match /users/{uid}/meta/settings { allow read, write: if eu(uid); }
+    match /users/{uid}/meta/market { allow read: if eu(uid); }
 
     // todo o resto: fechado
   }

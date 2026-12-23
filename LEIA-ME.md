@@ -3,16 +3,19 @@
 Finanças pessoais iguais no celular (Android, instalado como app) e no computador. Funciona offline e sincroniza sozinho.
 
 - **Cartão:** fatura fecha dia 7 e vence dia 14 (compra do dia 7 em diante vai para a próxima). Parcelas da fatura ("Parcela 2/5") viram parcelas futuras. Pagar a fatura sai da conta, com o valor que você escolher (parcial também). O gasto conta no mês do vencimento, nas categorias de verdade.
-- **Importar extrato** do Nubank (.csv/.ofx): o app descobre se é fatura ou conta, não duplica, e pergunta a categoria do que não conhece. "Lembrar" vira regra.
+- **Jeito de usar** (Ajustes › Geral): *caseiro* mostra o essencial; *avançado* separa o dinheiro por banco e abre as tabelas de compras e vendas.
+- **Só no teclado:** `L` abre Lançar, `C` abre compra ou venda, letras depois do valor já vão para o nome, setas trocam a opção e `Enter` salva em qualquer campo. O valor aceita conta (`50+12,90`, `30x2`).
+- **Importar extrato** do Nubank (.csv/.ofx) ou de qualquer banco (.ofx): o app descobre se é fatura ou conta, não duplica, e pergunta a categoria do que não conhece. "Lembrar" vira regra.
 - **Contas a pagar:** as fixas aparecem todo dia 1; marcar lança o gasto. Débito automático o robô lança no vencimento, se tiver saldo.
-- **Investimentos:** caixinhas rendem o CDI todo dia útil (robô), Tesouro e ações com "atualizar valor", Bitcoin ao vivo em dólar.
+- **Investimentos:** caixinhas rendem o CDI todo dia útil (robô), Tesouro com "atualizar valor". Criptos, ações, fundos da bolsa e fundos de investimento (pelo CNPJ) têm cada compra, venda e dividendo lançados: o app calcula preço médio, lucro do que você tem e lucro já realizado. Cripto fica ao vivo; ações e fundos seguem o robô. Dá para colar uma planilha inteira e baixar tudo de volta.
+- **Avisos dos bancos:** Ajustes › Geral › *Notificações do celular* monta a macro do MacroDroid pronta para importar. Cada aviso cai na conta do banco de onde veio; o que der dúvida fica em Importar.
 - **Mercado** (só informação, não é recomendação), **Planejamento** (gráficos, limites por categoria com aviso em 80% e 100%) e **Aprender**.
 
 ## Onde ficam os seus dados
 
 | O quê | Onde | Quem vê |
 |---|---|---|
-| Lançamentos, contas, saldos | Firestore (Google), `users/<seu UID>` | só você: as regras do banco bloqueiam o resto |
+| Lançamentos, contas, saldos | Firestore (Google), `users/<UID da pessoa>` | só a própria pessoa: as regras do banco bloqueiam o resto |
 | Valores iniciais | `C:\Financas-segredos\grana-inicio.json` | só nesta máquina. Importe uma vez em Ajustes › Geral |
 | Senha do carteiro, chave do robô | `C:\Financas-segredos\` e Secrets do GitHub | ninguém mais |
 | Código do site | GitHub (público) | todo mundo, mas **sem nenhum dado seu** |
@@ -24,7 +27,7 @@ O repositório é público porque o GitHub Pages grátis exige isso. Por isso na
 Duplo clique em `Iniciar.cmd` (abre http://127.0.0.1:5173). Sem Firebase configurado, roda em **modo demonstração**: os dados ficam só naquele navegador.
 
 ```
-deno task test     # 50 testes
+deno task test     # 129 testes
 deno task build    # monta o site em dist/
 deno task icons    # refaz os ícones
 ```
@@ -41,7 +44,7 @@ deno task icons    # refaz os ícones
    ```json
    { "apiKey": "...", "projectId": "...", "ownerUid": "<seu UID>", "email": "carteiro@grana.invalid", "password": "..." }
    ```
-4. **Regras:** cole `firebase/firestore.rules` em *Firestore* › *Regras*, troque os dois UIDs e publique. **Não** salve os UIDs no repositório.
+4. **Regras:** cole `firebase/firestore.rules` em *Firestore* › *Regras*, troque os dois UIDs e os e-mails dos convidados (em minúsculas) e publique. **Não** salve UIDs nem e-mails no repositório.
 5. **Chave da API (opcional, recomendado):** no Google Cloud Console › *Credenciais*, restrinja a chave do navegador aos sites `https://grana-bdd9a.web.app/*` e `https://grana-bdd9a.firebaseapp.com/*` (feito em 16/12/2026; `https://vivicius.github.io/*` fica só durante a mudança de endereço).
 6. **GitHub:** repositório `vivicius/grana` público, com Pages ligado em *Settings* › *Pages* › *GitHub Actions*. Em *Settings* › *Secrets and variables* › *Actions*:
    - `OWNER_UID`: seu UID.
@@ -55,11 +58,21 @@ deno task icons    # refaz os ícones
 
 ## Robô (GitHub Actions, `.github/workflows/robo.yml`)
 
-- **A cada 30 min:** Bitcoin (CoinGecko), dólar, CDI, Selic, IPCA (Banco Central), medo e ganância, cotações e manchetes. Avisa se o Bitcoin mexer mais que o limite escolhido.
+O robô passa por todas as pessoas que usam o app, uma por vez: se der erro em uma, as outras seguem. Cada uma recebe só as cotações do que tem.
+
+- **A cada 30 min:** Bitcoin e as outras criptos (CoinGecko), ações (Yahoo), cotas de fundos (CVM, a cada 12 h), dólar, CDI, Selic, IPCA (Banco Central), medo e ganância, cotações e manchetes. Avisa se o Bitcoin mexer mais que o limite escolhido.
 - **23:40:** rendimento do CDI nas caixinhas (repõe até 10 dias se o GitHub pular algum), débito automático (ou aviso de saldo baixo), variação do Bitcoin e das ações, lembrete de conta que vence amanhã, limite de categoria.
 - **Notificações do celular:** de 5 em 5 min no papel (o GitHub atrasa ou pula muito) e **na hora**, quando o MacroDroid chama o robô logo depois de mandar a notificação: `POST https://api.github.com/repos/vivicius/grana/actions/workflows/robo.yml/dispatches` com o corpo `{"ref":"main","inputs":{"job":"celular"}}` (resposta 204 = ok). A chave fica só no MacroDroid: token *fine-grained* do GitHub só deste repositório e só com *Actions: Read and write*. Ela só consegue mandar o robô rodar: não lê nem muda o código e não chega no Firebase. O GitHub avisa por e-mail antes de ela vencer; aí é gerar outra igual e trocar no MacroDroid.
 - Para testar sem gravar nada: *Actions* › *Robô* › *Run workflow* › marque "Só mostrar".
 - O GitHub desliga agendamentos de repositório parado há 60 dias. Se o painel parar, entre em *Actions* e reative.
+
+## Mais gente usando
+
+1. Ponha o e-mail Google da pessoa em `convidados()` nas regras preenchidas (`C:\Financas-segredos\firestore.rules`) e publique.
+2. Em *Authentication* › *Configurações* › *Ações do usuário*, ligue *Ativar criação* só enquanto a pessoa entra pela primeira vez. Depois desligue.
+3. A pessoa abre o app, entra com o Google e responde às três perguntas da primeira tela.
+
+Cada pessoa só vê o que é dela, inclusive o dono. As partes que dependem do Gmail e do Claude só aparecem para o dono. Para tirar alguém, apague o e-mail da lista e publique de novo.
 
 ## Tarefa do Claude (Gmail, todo dia 3 às 9h)
 

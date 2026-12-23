@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useStore } from "../data/store.tsx";
+import { accountLabel } from "../domain/banks.ts";
 import { budgetMonth } from "../domain/balances.ts";
 import { longDay, monthName, monthOf } from "../domain/dates.ts";
 import { brl } from "../domain/money.ts";
@@ -55,7 +56,9 @@ export default function Lancamentos() {
     for (const t of rest) m.set(t.date, [...(m.get(t.date) ?? []), t]);
     return [...m];
   }, [rest]);
-  const cardAcc = s.accounts.find((a) => a.type === "cartao");
+  const cardAccs = s.accounts.filter((a) => a.type === "cartao" && !a.archived);
+  const cardAcc = s.accById.get(card[0]?.accountId ?? "") ?? cardAccs[0];
+  const manyCards = new Set(card.map((t) => t.accountId)).size > 1;
   const dueLabel = `${String(cardAcc?.dueDay ?? 14).padStart(2, "0")}/${month.slice(5, 7)}`;
 
   const inSum = base.filter((t) => t.kind === "receita").reduce((a, t) => a + t.amount, 0);
@@ -109,7 +112,7 @@ export default function Lancamentos() {
         <div className="chips scroll" role="group" aria-label="Conta">
           <button className={`chip ${!acc ? "on" : ""}`} onClick={() => setAcc(null)}>Todas</button>
           {accs.map((a) => (
-            <button key={a.id} className={`chip c-${a.color} ${acc === a.id ? "on" : ""}`} onClick={() => setAcc(acc === a.id ? null : a.id)}><Icon name={a.icon} size={15} />{a.name}</button>
+            <button key={a.id} className={`chip c-${a.color} ${acc === a.id ? "on" : ""}`} onClick={() => setAcc(acc === a.id ? null : a.id)}><Icon name={a.icon} size={15} />{accountLabel(a)}</button>
           ))}
         </div>
         <div className="row" style={{ gap: 8 }}>
@@ -141,8 +144,8 @@ export default function Lancamentos() {
           <button className="fold-head lanc-fold" aria-expanded={cardOpen} onClick={() => setCardOpen(!cardOpen)}>
             <span className="cat-dot c-lilas"><Icon name="CreditCard" size={17} /></span>
             <span className="grow">
-              <b>Fatura do cartão</b>
-              <span className="muted small">vence {dueLabel} · {card.length} compra{card.length === 1 ? "" : "s"}</span>
+              <b>{manyCards ? "Faturas dos cartões" : cardAccs.length > 1 && cardAcc ? `Fatura: ${accountLabel(cardAcc)}` : "Fatura do cartão"}</b>
+              <span className="muted small">{manyCards ? "" : `vence ${dueLabel} · `}{card.length} compra{card.length === 1 ? "" : "s"}</span>
             </span>
             <b className="money">{brl(cardSum)}</b>
             <Icon name="CaretDown" size={18} className={`fold-caret ${cardOpen ? "open" : ""}`} />
@@ -150,7 +153,7 @@ export default function Lancamentos() {
           {cardOpen && (
             <>
               <p className="muted tiny lanc-note">Compras feitas antes, que você paga em {monthName(month)}. O que você comprar no cartão agora aparece no mês da próxima fatura.</p>
-              <ul className="list">{card.map((t) => <TxRow key={t.id} tx={t} showDate showAccount={false} />)}</ul>
+              <ul className="list">{card.map((t) => <TxRow key={t.id} tx={t} showDate showAccount={manyCards} />)}</ul>
             </>
           )}
         </section>

@@ -1,5 +1,6 @@
-// Notificações do Nubank que o celular manda (MacroDroid) viram lançamentos.
+// Notificações dos bancos que o celular manda (MacroDroid) viram lançamentos, na conta do banco que avisou.
 // Os formatos variam; o leitor é tolerante e, na dúvida, deixa para você revisar em vez de lançar errado.
+import { accountForBank, bankOf } from "./banks.ts";
 import { billForCharge } from "./bills.ts";
 import { boletoNotice, boletoPaid, placeBoleto } from "./boletos.ts";
 import { cleanName } from "./importer.ts";
@@ -54,18 +55,78 @@ export function parseNubank(title: string, text: string): NotifParse | "ignorar"
   return null;
 }
 
+// ── Outros bancos ───────────────────────────────────────────────────────────────────────────────────────
+// Cada banco escreve de um jeito e muda sem avisar. A leitura é pelo sentido (recebeu, comprou, enviou), e o que
+// sobrar de dúvida fica para revisar, em vez de virar lançamento errado.
+const LEFTOVER = /\b(?:SEU |SUA )?(?:LIMITE|SALDO)[^R$]{0,40}R\$\s*[\d.,]+/g; // "Limite disponível R$ 1.234,00" no fim do aviso
+const IGNORE_ANY = /RECUSAD|NEGAD|NAO (FOI )?(APROVAD|AUTORIZAD|REALIZAD|CONCLUID|EFETUAD)|CANCELAD|CODIGO|SENHA|\bTOKEN\b|CASHBACK|RENDEU|RENDIMENTO|LIMITE|PRE-? ?APROVAD|EMPRESTIMO|CREDITO PESSOAL|CONTRATE|SIMULE|GANHE|CONCORRA|SORTEIO|DESCONTO|OFERTA|APROVEITE/;
+const REVIEW_ANY = /FATURA|ESTORN|AGENDAD|BOLETO|RESGAT|APLICAC|INVESTI|DEVOLV|CRIPTO|BITCOIN|\bBDR\b|\bVENCE/;
+const NOT_NAME = /^(?:EM|NO|NA|DE|DO|DA|PARA|FOI|COM|VIA|AS|A|O|NAO|APROVAD[AO]|REALIZAD[AO]|EFETUAD[AO]|CARTAO|FINAL|\d.*)$/;
+const clean = (s: string) => s.replace(/\s+(?:FOI )?(?:REALIZAD|APROVAD|EFETUAD|CONCLUID|CONFIRMAD|ENVIAD)[OA](?: COM SUCESSO)?[\s.!]*$/, "").replace(/^[\s\-–—:,.*|]+/, "").replace(/[\s\-–—:,.*|]+$/, "").trim();
+const named = (s: string) => { const c = clean(s); return c.length > 1 && !NOT_NAME.test(c.split(" ")[0]) && !NOT_NAME.test(c) ? c : ""; };
+
+function buyer(n: string, start: number, pos: number): string {
+  const rest = n.slice(pos);
+  // "R$ 45,90 em PADARIA", "..., em 10/12/26, às 14:32, em PADARIA, aprovada"
+  const inShop = after(n, pos, /\b(?:EM|NO ESTABELECIMENTO|NA LOJA|ESTABELECIMENTO:?|LOCAL:?)\s+(?!\d)/);
+  if (named(inShop)) return named(inShop);
+  // "VALOR DE R$ 45,90 PADARIA CIDADE."
+  const right = named((/^\s+[^.,;]+/.exec(rest)?.[0] ?? "").replace(/\s+(?:EM\s+)?\d{1,2}\/\d.*$/, ""));
+  if (right) return right;
+  // "COMPRA APROVADA NO SEU CARTAO FINAL 1234 - PADARIA VALOR R$ 45,90" e "COMPRA APROVADA PADARIA R$ 45,90"
+  const before = clean(n.slice(0, start).replace(/\s*(?:NO VALOR DE|VALOR DE|VALOR:?|DE)\s*$/, ""));
+  const dash = named(before.split(/\s[-–—]\s/).slice(1).pop() ?? "");
+  if (dash && !/CARTAO|FINAL \d/.test(dash)) return dash;
+  const tail = named(/(?:APROVADA|REALIZADA|EFETUADA)[:.]?\s+([^.]*)$/.exec(before)?.[1] ?? "");
+  return tail && !/CARTAO|FINAL|DEBITO|CREDITO/.test(tail) ? tail : "";
+}
+
+/** Aviso de um banco que não é o Nubank. Mesmas respostas do parseNubank. */
+export function parseBank(title: string, text: string): NotifParse | "ignorar" | null {
+  const n = normalize(`${title}. ${text}`).replace(LEFTOVER, " ").replace(/\s+/g, " ");
+  const m = MONEY.exec(n);
+  if (!m || IGNORE_ANY.test(n)) return "ignorar";
+  if (ASSET.test(n) && MOVE.test(n) && !ACTION.test(n)) return "ignorar";
+  if (REVIEW_ANY.test(n)) return null;
+  const amount = parseBRL(m[1]);
+  if (!amount || amount <= 0) return null;
+  const pos = m.index + m[0].length;
+  const person = (word: RegExp, whole: RegExp) => named(after(n, pos, word)) || named((whole.exec(n)?.[1] ?? "").replace(/\s+(?:NO VALOR|VALOR|DE R\$|R\$).*$/, ""));
+  if (/RECEB(EU|EMOS|ID)|CREDITAD|DEPOSITO|CREDITO EM CONTA|CAIU NA (SUA )?CONTA|\bSALARIO\b/.test(n)) {
+    return { kind: "receita", on: "conta", amount, party: person(/\bDE\s+(?!R\$)/, /(?:RECEBID[OA]|PIX|TRANSFERENCIA|TED)\s+DE\s+(?!R\$)([^.,;]+)/) };
+  }
+  if (/\bPIX\b|TRANSFER|\bTED\b|\bDOC\b/.test(n) && /ENVI|REALIZ|EFETU|FEZ|PAGOU|PAGAMENTO|CONCLUID|DEBITAD/.test(n)) {
+    return { kind: "despesa", on: "conta", amount, party: person(/\bPARA\s+(?!R\$)/, /\bPARA\s+(?!R\$)([^.,;]+)/) };
+  }
+  if (/\bSAQUE\b/.test(n)) return { kind: "despesa", on: "conta", amount, party: "SAQUE" };
+  if (/COMPRA|TRANSACAO/.test(n)) {
+    return { kind: "despesa", on: /DEBITO/.test(n) && !/CREDITO/.test(n) ? "conta" : "cartao", amount, party: buyer(n, m.index, pos) };
+  }
+  if (/DEBITO AUTOMATICO|DEBITAD|PAGAMENTO (REALIZAD|EFETUAD|CONFIRMAD|CONCLUID|APROVAD)|VOCE PAGOU|TARIFA/.test(n)) {
+    return { kind: "despesa", on: "conta", amount, party: person(/\b(?:PARA|DE|A|EM)\s+(?!R\$|\d)/, /(?:DEBITO AUTOMATICO|PAGAMENTO(?: [A-Z]+ID[OA]| [A-Z]+AD[OA])?)\s*(?:DE|PARA|:|-)\s+(?!R\$)([^.,;]+)/) };
+  }
+  return null;
+}
+
+/** Lê o aviso com o leitor do banco que mandou (sem saber o banco: Nubank, como sempre foi). */
+export const parseNotice = (title: string, text: string, bank: string | null) => (!bank || bank === "nubank" ? parseNubank(title, text) : parseBank(title, text));
+
+/** De que banco é o aviso: pelo aplicativo que o MacroDroid informou, ou pelo título. */
+export const bankOfItem = (it: Pick<InboxItem, "app" | "title">): string | null => (bankOf(it.app) ?? (it.app ? null : bankOf(it.title)))?.id ?? null;
+
 /** Rascunho de lançamento para uma notificação que ficou para revisar (abre a tela de lançar já preenchida).
  *  Categoria: a da regra, ou a do mesmo nome da última vez, e na falta delas Alimentação (gasto). */
 export function notificationPreset(item: InboxItem, ctx: NotifCtx): {
   kind: "despesa" | "receita"; amount: number | null; accountId?: string; name: string; date: string; categoryId: string | null;
 } {
   const n = normalize(`${item.title ?? ""}. ${item.text ?? ""}`);
-  const p = parseNubank(item.title ?? "", item.text ?? "");
+  const bank = bankOfItem(item);
+  const p = parseNotice(item.title ?? "", item.text ?? "", bank);
   const m = MONEY.exec(n);
   const kind = p && p !== "ignorar" ? p.kind : /RECEB|ESTORN|DEVOLV|RESGAT/.test(n) ? "receita" : "despesa";
   const amount = p && p !== "ignorar" ? p.amount : m ? parseBRL(m[1]) : null;
   const on = p && p !== "ignorar" ? p.on : kind === "receita" ? "conta" : /CARTAO|CREDITO|FATURA/.test(n) ? "cartao" : "conta";
-  const accountId = ctx.accounts.find((a) => a.type === on && !a.archived)?.id;
+  const accountId = (accountForBank(ctx.accounts, on, bank) ?? ctx.accounts.find((a) => a.type === on && !a.archived))?.id;
   const party = p && p !== "ignorar" ? p.party : "";
   const rule = party ? matchRule(ctx.rules, party, kind === "despesa" ? -(amount ?? 0) : amount ?? 0) : null;
   const name = rule?.name || (party ? cleanName(party) : "");
@@ -117,9 +178,10 @@ export function invoicePayment(title: string, text: string): number | null {
 
 const DAY = 86_400_000;
 
-function invoiceTx(item: InboxItem, ctx: NotifCtx, amount: number): NotifResult {
-  const from = ctx.accounts.find((a) => a.type === "conta" && !a.archived);
-  const to = ctx.accounts.find((a) => a.type === "cartao" && !a.archived);
+function invoiceTx(item: InboxItem, ctx: NotifCtx, amount: number, bank: string | null): NotifResult {
+  const to = accountForBank(ctx.accounts, "cartao", bank);
+  const contas = ctx.accounts.filter((a) => a.type === "conta" && !a.archived);
+  const from = accountForBank(ctx.accounts, "conta", bank) ?? (contas.length === 1 ? contas[0] : null);
   if (!from || !to) return { status: "revisar" };
   const id = item.id.startsWith("ntf_") ? item.id : `ntf_${item.id}`;
   const when = item.createdAt < 1e12 ? item.createdAt * 1000 : item.createdAt;
@@ -136,9 +198,28 @@ function invoiceTx(item: InboxItem, ctx: NotifCtx, amount: number): NotifResult 
   return { status: "lancar", tx, peer };
 }
 
+const words = (s: string) => new Set(normalize(s).split(/[^A-Z]+/).filter((w) => w.length > 2));
+
+/**
+ * Pix de um banco seu para outro seu: os dois bancos avisam, e não é gasto nem entrada.
+ * Só junta quando é o mesmo valor, em até 10 minutos, em contas diferentes, e os dois avisos falam da mesma pessoa (você).
+ */
+function ownTransfer(p: NotifParse, acc: Account, when: number, ctx: NotifCtx): Tx | null {
+  if (p.on !== "conta" || !p.party) return null;
+  const mine = words(p.party);
+  const want = p.kind === "despesa" ? p.amount : -p.amount;
+  return ctx.txs.find((t) => {
+    if (t.source !== "notificacao" || t.status !== "ok" || t.transferId || t.billInstanceId || t.accountId === acc.id || t.amount !== want) return false;
+    if (Math.abs(t.createdAt - when) > WINDOW || ctx.accounts.find((a) => a.id === t.accountId)?.type !== "conta") return false;
+    const theirs = words(notificationParty(t.description));
+    return [...mine].filter((w) => theirs.has(w)).length >= Math.min(2, mine.size, theirs.size || 9);
+  }) ?? null;
+}
+
 export function notificationTx(item: InboxItem, ctx: NotifCtx): NotifResult {
+  const bank = bankOfItem(item);
   const paid = invoicePayment(item.title ?? "", item.text ?? "");
-  if (paid) return invoiceTx(item, ctx, paid);
+  if (paid) return invoiceTx(item, ctx, paid, bank);
   const at = today(new Date(item.createdAt < 1e12 ? item.createdAt * 1000 : item.createdAt));
   const boleto = boletoNotice(item.title ?? "", item.text ?? "");
   if (boleto) {
@@ -150,11 +231,11 @@ export function notificationTx(item: InboxItem, ctx: NotifCtx): NotifResult {
   const paidSlip = boletoPaid(item.title ?? "", item.text ?? "");
   const slipBill = paidSlip && ctx.bills?.length
     ? billForCharge({ amount: paidSlip, date: at, accType: "conta", text: `${item.title ?? ""} ${item.text ?? ""}` }, ctx.bills, ctx.billInstances ?? [], ctx.accounts) : null;
-  const p: NotifParse | "ignorar" | null = paidSlip && slipBill ? { kind: "despesa", on: "conta", amount: paidSlip, party: slipBill.name } : parseNubank(item.title ?? "", item.text ?? "");
+  const p: NotifParse | "ignorar" | null = paidSlip && slipBill ? { kind: "despesa", on: "conta", amount: paidSlip, party: slipBill.name } : parseNotice(item.title ?? "", item.text ?? "", bank);
   if (p === "ignorar") return { status: "ignorar" };
   if (!p) return { status: "revisar" };
-  const acc = ctx.accounts.find((a) => a.type === p.on && !a.archived);
-  if (!acc) return { status: "revisar", parsed: p };
+  const acc = accountForBank(ctx.accounts, p.on, bank);
+  if (!acc) return { status: "revisar", parsed: p }; // não sei de qual conta é: você escolhe
   const id = item.id.startsWith("ntf_") ? item.id : `ntf_${item.id}`;
   const amount = p.kind === "despesa" ? -p.amount : p.amount;
   const when = item.createdAt < 1e12 ? item.createdAt * 1000 : item.createdAt;
@@ -162,6 +243,16 @@ export function notificationTx(item: InboxItem, ctx: NotifCtx): NotifResult {
     && ["notificacao", "manual", "atalho"].includes(t.source) && Math.abs(t.createdAt - when) <= WINDOW));
   if (twin) return { status: "repetida", parsed: p };
   const date = today(new Date(when));
+  const own = ownTransfer(p, acc, when, ctx);
+  if (own) {
+    const link = { kind: "transferencia" as const, categoryId: null, transferId: id };
+    const text = `${item.title ?? ""} · ${item.text ?? ""}`.trim();
+    return {
+      status: "lancar", parsed: p,
+      tx: { ...link, id, date, amount, accountId: acc.id, peerAccountId: own.accountId, name: "Entre minhas contas", description: text, status: "ok", source: "notificacao", createdAt: when },
+      peer: { ...own, ...link, peerAccountId: acc.id, name: "Entre minhas contas" },
+    };
+  }
   // é a cobrança de uma conta fixa? já paga na lista = a mesma coisa (não lança); ainda aberta = este é o pagamento dela
   const hit = p.kind === "despesa" && ctx.bills?.length
     ? billForCharge({ amount: p.amount, date, accType: acc.type, text: `${item.title ?? ""} ${item.text ?? ""}` }, ctx.bills, ctx.billInstances ?? [], ctx.accounts)
@@ -186,8 +277,12 @@ export function notificationTx(item: InboxItem, ctx: NotifCtx): NotifResult {
 /** A loja/pessoa de um lançamento que veio de notificação, lida de novo do texto guardado ("título · texto"). */
 export function notificationParty(description: string): string {
   const i = description.indexOf(" · ");
-  const p = i >= 0 ? parseNubank(description.slice(0, i), description.slice(i + 3)) : parseNubank("", description);
-  return p && p !== "ignorar" ? p.party : "";
+  const [title, text] = i >= 0 ? [description.slice(0, i), description.slice(i + 3)] : ["", description];
+  for (const read of [parseNubank, parseBank]) {
+    const p = read(title, text);
+    if (p && p !== "ignorar" && p.party) return p.party;
+  }
+  return "";
 }
 
 /** O trecho que a regra guarda para reconhecer a mesma loja/pessoa: sem números (filial, pedido), sem sobras nas pontas. */

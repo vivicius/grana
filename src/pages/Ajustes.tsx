@@ -5,18 +5,20 @@ import { newId, useStore } from "../data/store.tsx";
 import { brl } from "../domain/money.ts";
 import { importedInMonth, importedMonths } from "../domain/cleanup.ts";
 import { monthLabel } from "../domain/dates.ts";
-import type { Account, AccountType, Category, Rule, Shortcut } from "../domain/types.ts";
+import { accountLabel } from "../domain/banks.ts";
+import { tracked } from "../domain/trades.ts";
+import type { Account, Category, Rule, Shortcut } from "../domain/types.ts";
+import { AccountSheet, TYPE_LABEL } from "../ui/AccountSheet.tsx";
+import { ByBank } from "../ui/ByBank.tsx";
+import { Celular } from "../ui/Celular.tsx";
+import { ModePick } from "../ui/ModePick.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { CategoryDropdown, CategorySheet, Picker } from "../ui/categories.tsx";
 import { AccDot, AccountSelect, CatDot, CategorySelect, centsOf, centsToInput, MoneyInput, Seg, Sheet, useToast } from "../ui/kit.tsx";
 import { useUi } from "../ui/Shell.tsx";
-import { firebaseConfig } from "../data/firebase-config.ts";
 
 type Tab = "contas" | "categorias" | "atalhos" | "regras" | "geral";
 const TABS: [Tab, string][] = [["contas", "Contas"], ["categorias", "Categorias"], ["atalhos", "Atalhos"], ["regras", "Regras"], ["geral", "Geral"]];
-const TYPE_LABEL: Record<AccountType, string> = {
-  conta: "Conta corrente", carteira: "Dinheiro vivo", cartao: "Cartão de crédito", caixinha: "Caixinha", tesouro: "Tesouro Direto", acao: "Ação / BDR", cripto: "Cripto",
-};
 
 export default function Ajustes() {
   const { arg } = useUi();
@@ -41,12 +43,13 @@ function Contas() {
   return (
     <section className="card">
       <div className="card-head"><h2>Contas e investimentos</h2><button className="btn sm" onClick={() => setEdit("new")}><Icon name="Plus" size={15} /> Nova</button></div>
+      {s.advanced && <ByBank onPick={setEdit} />}
       <ul className="list">
-        {s.accounts.map((a) => (
+        {s.accounts.filter((a) => !s.advanced || a.archived).map((a) => (
           <li key={a.id}>
             <button className="item" onClick={() => setEdit(a)}>
               <AccDot acc={a} />
-              <span className="name"><b>{a.name}{a.archived && <span className="tag" style={{ marginLeft: 6 }}>arquivada</span>}</b><span>{TYPE_LABEL[a.type]} · começou com {brl(a.initial)} em {a.initialDate.split("-").reverse().join("/")}</span></span>
+              <span className="name"><b>{accountLabel(a)}{a.archived && <span className="tag" style={{ marginLeft: 6 }}>arquivada</span>}</b><span>{TYPE_LABEL[a.type]} · {tracked(a) ? "pelas compras lançadas" : `começou com ${brl(a.initial)} em ${a.initialDate.split("-").reverse().join("/")}`}</span></span>
               <span className="amt">{brl(s.value(a.id))}</span>
             </button>
           </li>
@@ -55,74 +58,6 @@ function Contas() {
       <p className="muted tiny" style={{ marginBottom: 0 }}>O saldo é sempre calculado: valor inicial + tudo que foi lançado depois da data inicial. Mudou muito? Ajuste o valor inicial ou use “Atualizar valor” em Investimentos.</p>
       {edit && <AccountSheet acc={edit === "new" ? null : edit} onClose={() => setEdit(null)} />}
     </section>
-  );
-}
-
-function AccountSheet({ acc, onClose }: { acc: Account | null; onClose: () => void }) {
-  const s = useStore();
-  const toast = useToast();
-  const [a, setA] = useState<Account>(acc ?? {
-    id: newId(), name: "", type: "conta", icon: "Bank", color: "azul", initial: 0, initialDate: s.today, order: s.accounts.length,
-  });
-  const [initial, setInitial] = useState(centsToInput(Math.abs(a.initial)));
-  const [debt, setDebt] = useState(a.type === "cartao" && a.initial < 0);
-  const [limit, setLimit] = useState(centsToInput(a.limit));
-  const [goal, setGoal] = useState(centsToInput(a.goal));
-  const up = (p: Partial<Account>) => setA((x) => ({ ...x, ...p }));
-  const used = s.txs.some((t) => t.accountId === a.id);
-  const save = () => {
-    const ini = centsOf(initial) ?? 0;
-    s.upsert("accounts", {
-      ...a, name: a.name.trim(), initial: a.type === "cartao" && debt ? -ini : ini,
-      ...(a.type === "cartao" ? { closingDay: a.closingDay ?? 7, dueDay: a.dueDay ?? 14, limit: centsOf(limit) } : {}),
-      ...(a.type === "caixinha" ? { cdiPct: a.cdiPct ?? 100, goal: centsOf(goal) } : {}),
-    });
-    toast("Salvo");
-    onClose();
-  };
-  return (
-    <Sheet title={acc ? acc.name : "Nova conta"} onClose={onClose}>
-      <div className="stack">
-        <label className="field"><span>Nome</span><input className="input" value={a.name} onChange={(e) => up({ name: e.target.value })} /></label>
-        {!acc && (
-          <label className="field"><span>Tipo</span>
-            <select className="select" value={a.type} onChange={(e) => up({ type: e.target.value as AccountType })}>
-              {Object.entries(TYPE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
-          </label>
-        )}
-        <div className="field"><span>{a.type === "cartao" ? "Fatura em aberto no começo" : "Valor no começo"}</span><MoneyInput value={initial} onChange={setInitial} /></div>
-        {a.type === "cartao" && <label className="row small"><input type="checkbox" checked={debt} onChange={(e) => setDebt(e.target.checked)} /> É dívida (fatura já usada antes de começar a lançar aqui)</label>}
-        <label className="field"><span>Data desse valor</span><input className="input" type="date" value={a.initialDate} onChange={(e) => up({ initialDate: e.target.value })} /></label>
-        {a.type === "cartao" && (
-          <>
-            <div className="grid2">
-              <label className="field"><span>Fecha dia</span><input className="input" type="number" min={1} max={28} value={a.closingDay ?? 7} onChange={(e) => up({ closingDay: Number(e.target.value) })} /></label>
-              <label className="field"><span>Vence dia</span><input className="input" type="number" min={1} max={28} value={a.dueDay ?? 14} onChange={(e) => up({ dueDay: Number(e.target.value) })} /></label>
-            </div>
-            <div className="field"><span>Limite (opcional)</span><MoneyInput value={limit} onChange={setLimit} label="Limite" /></div>
-          </>
-        )}
-        {a.type === "caixinha" && (
-          <div className="grid2">
-            <label className="field"><span>% do CDI</span><input className="input" type="number" min={0} max={300} value={a.cdiPct ?? 100} onChange={(e) => up({ cdiPct: Number(e.target.value) })} /></label>
-            <div className="field"><span>Meta (opcional)</span><input className="input" inputMode="decimal" value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="0,00" /></div>
-          </div>
-        )}
-        {(a.type === "acao" || a.type === "cripto") && (
-          <div className="grid2">
-            <label className="field"><span>Código</span><input className="input" value={a.ticker ?? ""} onChange={(e) => up({ ticker: e.target.value.toUpperCase() })} placeholder={a.type === "cripto" ? "BTC" : "PETR4"} /></label>
-            <label className="field"><span>Quantidade</span><input className="input" inputMode="decimal" value={a.qty != null ? String(a.qty).replace(".", ",") : ""} onChange={(e) => up({ qty: Number(e.target.value.replace(",", ".")) || null })} /></label>
-          </div>
-        )}
-        <Picker icon={a.icon} color={a.color} onIcon={(icon) => up({ icon })} onColor={(color) => up({ color })} />
-        {acc && <label className="row small"><input type="checkbox" checked={!!a.archived} onChange={(e) => up({ archived: e.target.checked })} /> Arquivar (some das listas, o histórico fica)</label>}
-        <div className="row">
-          {acc && !used && <button className="btn danger" onClick={() => { s.remove("accounts", acc.id); onClose(); }}><Icon name="Trash" size={17} /></button>}
-          <button className="btn primary grow" disabled={!a.name.trim()} onClick={save}>Salvar</button>
-        </div>
-      </div>
-    </Sheet>
   );
 }
 
@@ -292,6 +227,10 @@ function Geral() {
 
   return (
     <div className="dash">
+      <section className="card s12 stack-sm">
+        <h2>Jeito de usar</h2>
+        <ModePick />
+      </section>
       <Celular />
       <ApagarImportados />
       <section className="card s6 stack-sm">
@@ -375,51 +314,3 @@ function ApagarImportados() {
   );
 }
 
-/** Chave para o MacroDroid mandar as notificações do Nubank. Ela só deixa criar notificação na caixa de entrada. */
-function Celular() {
-  const s = useStore();
-  const toast = useToast();
-  const [uid, setUid] = useState<string | null>(null);
-  const [sure, setSure] = useState(false);
-  useEffect(() => {
-    if (s.mode === "firebase") import("../data/firestore.ts").then((m) => setUid(m.firebase().auth.currentUser?.uid ?? null));
-  }, [s.mode]);
-  if (s.mode !== "firebase") return null;
-  const key = s.settings.notifKey && s.settings.notifKey.length >= 32 ? s.settings.notifKey : null;
-  const makeKey = () => {
-    const b = crypto.getRandomValues(new Uint8Array(24));
-    s.setSettings({ notifKey: btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") });
-    setSure(false);
-  };
-  const p = firebaseConfig.projectId;
-  const url = `https://firestore.googleapis.com/v1/projects/${p}/databases/(default)/documents:commit`;
-  const body = key && uid ? JSON.stringify({ writes: [{
-    update: { name: `projects/${p}/databases/(default)/documents/users/${uid}/inbox/ntf_HORA`, fields: {
-      type: { stringValue: "notificacao" }, chave: { stringValue: key }, title: { stringValue: "TITULO" }, text: { stringValue: "TEXTO" },
-    } },
-    updateTransforms: [{ fieldPath: "u", setToServerValue: "REQUEST_TIME" }],
-    currentDocument: { exists: false },
-  }] }) : "";
-  const copy = (t: string, what: string) => navigator.clipboard.writeText(t).then(() => toast(`${what} copiado`), () => toast("Não consegui copiar"));
-  return (
-    <section className="card s6 stack-sm">
-      <h2>Notificações do celular</h2>
-      <p className="muted small" style={{ margin: 0 }}>O MacroDroid lê as notificações do Nubank e manda pra cá. Compras e Pix viram lançamento sozinhos quando o app abre; o resto fica em Importar para você revisar.</p>
-      {!key ? (
-        <button className="btn primary" onClick={makeKey}><Icon name="Key" size={16} /> Criar chave do celular</button>
-      ) : (
-        <>
-          <p className="small" style={{ margin: 0 }}>No MacroDroid, ação <b>Requisição HTTP</b>, método <b>POST</b>, tipo <b>application/json</b>. Copie aqui no celular e cole lá:</p>
-          <div className="row wrap" style={{ gap: 6 }}>
-            <button className="btn sm" onClick={() => copy(url, "Endereço")}><Icon name="Copy" size={15} /> Copiar endereço</button>
-            <button className="btn sm" disabled={!body} onClick={() => copy(body, "Corpo")}><Icon name="Copy" size={15} /> Copiar corpo</button>
-          </div>
-          <p className="muted tiny" style={{ margin: 0 }}>No corpo, troque <b>TITULO</b> e <b>TEXTO</b> pelo título e pelo texto da notificação, e <b>HORA</b> pela hora do sistema em milissegundos (texto mágico do MacroDroid: um número enorme, tipo 1766166354123). Não use a hora do dia (14, 15...): ela se repete e o Grana recusa a notificação como já recebida.</p>
-          <button className="btn sm ghost" style={{ alignSelf: "flex-start" }} onClick={() => (sure ? makeKey() : setSure(true))}>
-            <Icon name="ArrowsClockwise" size={15} /> {sure ? "Trocar mesmo? O MacroDroid para até você colar o corpo novo" : "Trocar a chave"}
-          </button>
-        </>
-      )}
-    </section>
-  );
-}

@@ -1,4 +1,4 @@
-// Importar extrato do Nubank: o app reconhece se é fatura ou conta, mostra a lista e você escolhe as categorias.
+// Importar extrato do banco: o app reconhece se é fatura ou conta, mostra a lista e você escolhe as categorias.
 import { balanceOf } from "../domain/balances.ts";
 import { useMemo, useState } from "react";
 import { newId, useStore } from "../data/store.tsx";
@@ -53,7 +53,7 @@ export default function Importar() {
       <h1 className="desk-only">Importar extrato</h1>
       <section className="card block c-lilas stack-sm">
         <h2>Fatura do cartão ou extrato da conta</h2>
-        <p className="small" style={{ margin: 0 }}>No app do Nubank, exporte em CSV (ou OFX) e escolha o arquivo aqui. Eu reconheço sozinho se é fatura ou conta, separo parcelas e marco o que já foi lançado.</p>
+        <p className="small" style={{ margin: 0 }}>No app ou no site do banco, exporte o extrato em <b>OFX</b> (no Nubank também serve CSV) e escolha o arquivo aqui. Eu reconheço sozinho se é fatura ou conta, separo parcelas e marco o que já foi lançado.</p>
         <label className="btn" style={{ alignSelf: "flex-start" }}>
           <Icon name="UploadSimple" size={18} /> Escolher arquivo
           <input type="file" accept=".csv,.ofx,text/csv" className="sr" onChange={(e) => { onFiles(e.target.files); e.target.value = ""; }} />
@@ -66,13 +66,13 @@ export default function Importar() {
       {doCelular.length > 0 && (
         <section className="card">
           <div className="card-head"><h2><Icon name="Bell" /> Do celular: para revisar</h2></div>
-          <p className="muted small" style={{ marginTop: 0 }}>Notificações do Nubank que mexem em dinheiro mas que eu não lanço sozinho (fatura, caixinha, investimento, estorno) ou não entendi.</p>
+          <p className="muted small" style={{ marginTop: 0 }}>Avisos dos bancos que mexem em dinheiro mas que eu não lanço sozinho (fatura, caixinha, investimento, estorno) ou não entendi.</p>
           <ul className="list">
             {doCelular.map((x) => {
               return (
                 <li key={x.id} className="item">
                   <span className="cat-dot c-azul"><Icon name="Bell" size={16} /></span>
-                  <span className="name"><b>{x.title || "Notificação"}</b><span>{x.text}{x.createdAt ? ` · ${new Date(x.createdAt < 1e12 ? x.createdAt * 1000 : x.createdAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : ""}</span></span>
+                  <span className="name"><b>{x.title || "Notificação"}</b><span className="full">{x.text}{x.createdAt ? ` · ${new Date(x.createdAt < 1e12 ? x.createdAt * 1000 : x.createdAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : ""}</span></span>
                   <button className="btn sm" onClick={() => openTx({ ...notificationPreset(x, s), inboxId: x.id })}>Lançar</button>
                   <button className="icon-btn sm" aria-label="Descartar" onClick={() => s.remove("inbox", x.id)}><Icon name="X" size={15} /></button>
                 </li>
@@ -82,7 +82,7 @@ export default function Importar() {
         </section>
       )}
 
-      <section className="card">
+      {s.gmail && <section className="card">
         <div className="card-head"><h2><Icon name="Sparkle" /> Chegou pelo e-mail</h2></div>
         {extratos.length === 0 ? <Empty icon="Tray">Nenhum extrato esperando. Todo dia 3, o Claude procura extratos do Nubank no seu Gmail e deixa aqui.</Empty> : (
           <ul className="list">
@@ -96,7 +96,7 @@ export default function Importar() {
             ))}
           </ul>
         )}
-      </section>
+      </section>}
     </div>
   );
 }

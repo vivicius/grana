@@ -1,15 +1,17 @@
 // Folha de lançar/editar: gasto, entrada ou transferência. Parcelar quando for no cartão.
-import { useMemo, useState } from "react";
+import { type KeyboardEvent, useMemo, useState } from "react";
 import { useStore } from "../data/store.tsx";
 import { suggestPattern } from "../domain/importer.ts";
 import { categoryForName, knownNames } from "../domain/memory.ts";
 import { learnFromNotification } from "../domain/notify.ts";
 import { normalize } from "../domain/text.ts";
 import { brl, splitCents } from "../domain/money.ts";
+import { isAsset } from "../domain/assets.ts";
 import type { Tx } from "../domain/types.ts";
 import { newId } from "../data/store.tsx";
 import { CategoryChips } from "./categories.tsx";
-import { AccountSelect, centsOf, centsToInput, MoneyInput, Seg, Sheet, useToast } from "./kit.tsx";
+import { accountLabel } from "../domain/banks.ts";
+import { AccountSelect, centsOf, centsToInput, MoneyInput, pickKeys, Seg, Sheet, useToast } from "./kit.tsx";
 import { Icon } from "./icons.tsx";
 
 export interface TxPreset {
@@ -27,15 +29,30 @@ export interface TxPreset {
 type Kind = "despesa" | "receita" | "transferencia";
 type Way = "conta" | "cartao" | "outra"; // gasto: no débito (conta), no cartão, ou outra conta (dinheiro, caixinha...)
 
+/** Quem só usa o teclado digita o valor e já emenda o nome: letra fora de um campo de texto (ou no valor) vai para "O que foi". */
+function lettersToName(e: KeyboardEvent<HTMLFormElement>) {
+  const t = e.target as HTMLElement;
+  if (e.ctrlKey || e.altKey || e.metaKey || !/^\p{L}$/u.test(e.key)) return;
+  const inMoney = !!t.closest(".money-input");
+  if (inMoney ? /x/i.test(e.key) : t.matches("input:not([type=checkbox]), select, textarea")) return; // x é "vezes"
+  (e.currentTarget.elements.namedItem("oque") as HTMLInputElement | null)?.focus();
+}
+
 export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxPreset; onClose: () => void }) {
   const s = useStore();
   const toast = useToast();
   const editing = !!tx;
-  const usable = s.accounts.filter((a) => !a.archived);
-  const conta = usable.find((a) => a.type === "conta")?.id ?? usable[0]?.id ?? "";
-  const debitId = usable.find((a) => a.type === "conta")?.id ?? "";
-  const cardId = usable.find((a) => a.type === "cartao")?.id ?? "";
-  const wayOf = (id: string): Way => (id && id === debitId ? "conta" : id && id === cardId ? "cartao" : "outra");
+  const usable = s.accounts.filter((a) => !a.archived && !isAsset(a));
+  // com mais de uma conta (ou cartão), começa na última em que você lançou à mão (o que chega sozinho do banco não conta)
+  const lastUsed = (type: "conta" | "cartao") => {
+    const list = usable.filter((a) => a.type === type);
+    const last = list.length > 1 ? [...s.txs].filter((t) => (t.source === "manual" || t.source === "atalho") && list.some((a) => a.id === t.accountId)).sort((a, b) => b.createdAt - a.createdAt)[0] : null;
+    return last?.accountId ?? list[0]?.id ?? "";
+  };
+  const [debitId] = useState(() => lastUsed("conta"));
+  const [cardId] = useState(() => lastUsed("cartao"));
+  const conta = debitId || (usable[0]?.id ?? "");
+  const wayOf = (id: string): Way => { const t = s.accById.get(id)?.type; return t === "conta" ? "conta" : t === "cartao" ? "cartao" : "outra"; };
 
   const [kind, setKind] = useState<Kind>((tx?.kind as Kind) ?? preset?.kind ?? "despesa");
   const [value, setValue] = useState(centsToInput(tx?.amount ?? preset?.amount ?? null));
@@ -80,14 +97,17 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
 
   // gasto: Débito ou Cartão na frente; o resto em "Outra conta"
   const way: Way = other ? "outra" : wayOf(acc);
+  const others = usable.some((a) => a.type !== "conta" && a.type !== "cartao");
   const wayOptions: [Way, string][] = [
     ...(debitId ? [["conta", "Débito"] as [Way, string]] : []),
     ...(cardId ? [["cartao", "Cartão"] as [Way, string]] : []),
-    ["outra", "Outra conta"],
+    ...(others || way === "outra" ? [["outra", "Outra conta"] as [Way, string]] : []),
   ];
+  // de qual banco: só pergunta quando há mais de um
+  const which = way === "outra" ? [] : usable.filter((a) => a.type === way);
   function pickWay(w: Way) {
     setOther(w === "outra");
-    if (w !== "outra") setAcc(w === "conta" ? debitId : cardId);
+    setAcc(w === "conta" ? debitId : w === "cartao" ? cardId : usable.find((a) => wayOf(a.id) === "outra")?.id ?? acc);
   }
 
   // corrigiu nome/categoria de algo que veio da notificação: aprende para as próximas da mesma loja
@@ -142,17 +162,24 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
 
   return (
     <Sheet title={editing ? "Editar lançamento" : "Novo lançamento"} onClose={onClose}>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); save(); }} onKeyDown={lettersToName}>
         {(!editing || tx?.kind !== "transferencia") && (
           <Seg<Kind> value={kind} onChange={(k) => { setKind(k); if (k === "receita" && isCard) setAcc(conta); if (k !== "transferencia") { setCat(null); setCatByHand(false); } }}
             options={editing ? [["despesa", "Gasto"], ["receita", "Entrada"]] : [["despesa", "Gasto"], ["receita", "Entrada"], ["transferencia", "Transferir"]]}
             className={kind === "receita" ? "c-menta" : kind === "despesa" ? "c-salmao" : "c-azul"} />
         )}
-        <MoneyInput value={value} onChange={setValue} autoFocus={!editing && !preset?.amount} />
+        <MoneyInput value={value} onChange={setValue} autoFocus={!editing && !preset?.amount} pad />
         {kind === "despesa" && (
           <div className="field"><span>Pago com</span>
             <Seg<Way> value={way} onChange={pickWay} options={wayOptions} className="pay-way" />
-            {way === "outra" && <AccountSelect accounts={s.accounts} value={acc} onChange={setAcc} />}
+            {which.length > 1 && (
+              <div className="chips which" role="radiogroup" aria-label={way === "cartao" ? "Qual cartão" : "Qual conta"} onKeyDown={pickKeys}>
+                {which.map((a) => (
+                  <button key={a.id} type="button" role="radio" aria-checked={acc === a.id} tabIndex={acc === a.id ? 0 : -1} className={`chip c-${a.color} ${acc === a.id ? "on" : ""}`} onClick={() => setAcc(a.id)}><Icon name={a.icon} size={15} /> {accountLabel(a)}</button>
+                ))}
+              </div>
+            )}
+            {way === "outra" && <AccountSelect accounts={s.accounts} value={acc} onChange={setAcc} filter={(a) => a.type !== "conta" && a.type !== "cartao"} />}
           </div>
         )}
         {canSplit && (
@@ -169,7 +196,7 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
           </div>
         )}
         <label className="field"><span>{isTransfer ? "Descrição (opcional)" : "O que foi"}</span>
-          <input className="input" value={name} onChange={(e) => typeName(e.target.value)} placeholder={isTransfer ? "Ex.: guardar na caixinha" : "Ex.: Lanche"}
+          <input className="input" name="oque" value={name} onChange={(e) => typeName(e.target.value)} placeholder={isTransfer ? "Ex.: guardar na caixinha" : "Ex.: Lanche"}
             list={isTransfer ? undefined : "nomes-usados"} autoComplete="off" />
           {!isTransfer && <datalist id="nomes-usados">{names.map((n) => <option key={n} value={n} />)}</datalist>}
         </label>
@@ -211,9 +238,9 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
         {editing && tx?.source === "importacao" && cat && (
           <label className="row small"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Lembrar: próximos “{suggestPattern(tx.description)}” já vêm com esta categoria</label>
         )}
-        <div className="row">
+        <div className="row sheet-foot">
           {editing && <button type="button" className="btn danger" onClick={del}><Icon name="Trash" size={18} /> Apagar</button>}
-          <button className="btn primary grow" disabled={!ok}>{editing ? "Salvar" : "Lançar"}</button>
+          <button className="btn primary grow" disabled={!ok}>{editing ? "Salvar" : cents ? `Lançar ${brl(cents)}` : "Lançar"}</button>
         </div>
       </form>
     </Sheet>

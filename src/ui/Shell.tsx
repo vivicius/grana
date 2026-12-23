@@ -9,6 +9,8 @@ import type { Tx } from "../domain/types.ts";
 import { Icon } from "./icons.tsx";
 import { SyncBadge } from "./kit.tsx";
 import TxSheet, { type TxPreset } from "./TxSheet.tsx";
+import { type TradeRequest, TradeSheet } from "./TradeSheet.tsx";
+import { tradeOfTx } from "../domain/tradeplan.ts";
 import { onEnterKey } from "./enterSubmits.ts";
 import { NotificationInbox } from "./NotificationInbox.tsx";
 import { DayLimitWatcher } from "./DayLimit.tsx";
@@ -26,6 +28,7 @@ const Planejamento = lazyPage(() => import("../pages/Planejamento.tsx"));
 const Aprender = lazyPage(() => import("../pages/Aprender.tsx"));
 const Ajustes = lazyPage(() => import("../pages/Ajustes.tsx"));
 const Importar = lazyPage(() => import("../pages/Importar.tsx"));
+const Comecar = lazyPage(() => import("../pages/Comecar.tsx"));
 const Mais = lazyPage(() => import("../pages/Mais.tsx"));
 
 export type Route = "inicio" | "lancamentos" | "cartao" | "contas" | "investimentos" | "mercado" | "planejamento" | "aprender" | "ajustes" | "importar" | "mais";
@@ -53,18 +56,28 @@ const parse = (): { route: Route; arg: string | null } => {
 };
 export const go = (route: Route, arg?: string) => { location.hash = `/${route}${arg ? "/" + encodeURIComponent(arg) : ""}`; };
 
-interface Ui { openTx: (p?: TxPreset) => void; editTx: (t: Tx) => void; arg: string | null }
-const UiCtx = createContext<Ui>({ openTx: () => {}, editTx: () => {}, arg: null });
+interface Ui { openTx: (p?: TxPreset) => void; editTx: (t: Tx) => void; openTrade: (t: TradeRequest) => void; arg: string | null }
+const UiCtx = createContext<Ui>({ openTx: () => {}, editTx: () => {}, openTrade: () => {}, arg: null });
 export const useUi = () => useContext(UiCtx);
 
 export default function Shell() {
   const s = useStore();
   const [{ route, arg }, setLoc] = useState(parse);
   const [sheet, setSheet] = useState<{ preset?: TxPreset; tx?: Tx } | null>(null);
+  const [trade, setTrade] = useState<TradeRequest | null>(null);
   const [pending, setPending] = useState<string | null>(null); // notificação para revisar que pediu a tela de lançar
   useEffect(() => {
     addEventListener("keydown", onEnterKey);
-    return () => removeEventListener("keydown", onEnterKey);
+    // fora dos campos: L abre "Lançar", C abre compra/venda
+    const quickKeys = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.ctrlKey || e.altKey || e.metaKey || e.repeat || t.matches?.("input, textarea, select") || document.querySelector(".sheet")) return;
+      const k = e.key.toLowerCase();
+      if (k === "l") { e.preventDefault(); setSheet({}); }
+      if (k === "c") { e.preventDefault(); setTrade({ side: "compra", many: true }); }
+    };
+    addEventListener("keydown", quickKeys);
+    return () => { removeEventListener("keydown", onEnterKey); removeEventListener("keydown", quickKeys); };
   }, []);
 
   useEffect(() => {
@@ -80,7 +93,7 @@ export default function Shell() {
       return true;
     };
     quick();
-    const on = () => { if (quick()) return; setLoc(parse()); setSheet(null); scrollTo(0, 0); };
+    const on = () => { if (quick()) return; setLoc(parse()); setSheet(null); setTrade(null); scrollTo(0, 0); };
     addEventListener("hashchange", on);
     return () => removeEventListener("hashchange", on);
   }, []);
@@ -125,7 +138,12 @@ export default function Shell() {
     }).length;
   }, [s.bills, s.billInstances, s.billById, s.today]);
 
-  const ui = useMemo<Ui>(() => ({ openTx: (preset) => setSheet({ preset }), editTx: (tx) => setSheet({ tx }), arg }), [arg]);
+  const ui = useMemo<Ui>(() => ({
+    openTx: (preset) => setSheet({ preset }),
+    // o lançamento que é o pagamento de uma compra de cripto/ação abre a compra (muda os dois juntos)
+    editTx: (tx) => { const t = tradeOfTx(tx, s.accounts); if (t) setTrade(t); else setSheet({ tx }); },
+    openTrade: setTrade, arg,
+  }), [arg, s.accounts]);
   const badge = (r: Route) => (r === "contas" && billsDue ? billsDue : r === "importar" && s.inbox.filter((i) => i.type === "extrato" || i.type === "notificacao").length) || null;
   const title = NAV.find(([k]) => k === route)?.[2] ?? "Mais";
 
@@ -141,7 +159,7 @@ export default function Shell() {
     case "ajustes": page = <Ajustes />; break;
     case "importar": page = <Importar />; break;
     case "mais": page = <Mais />; break;
-    default: page = <Inicio />;
+    default: page = s.accounts.length ? <Inicio /> : <Comecar />;
   }
 
   const themeNext = () => {
@@ -154,7 +172,7 @@ export default function Shell() {
       <div className="app">
         <aside className="side">
           <div className="logo"><span className="logo-mark"><Icon name="Coins" size={19} /></span> Grana</div>
-          <button className="btn primary new" onClick={() => setSheet({})}><Icon name="Plus" size={18} /> Lançar</button>
+          <button className="btn primary new" title="Atalho: tecla L" onClick={() => setSheet({})}><Icon name="Plus" size={18} /> Lançar</button>
           {NAV.map(([k, icon, label]) => (
             <a key={k} href={`#/${k}`} className={route === k ? "on" : ""} aria-current={route === k ? "page" : undefined}>
               <Icon name={icon} size={19} /> <span className="grow">{label}</span>
@@ -195,6 +213,7 @@ export default function Shell() {
         </nav>
       </div>
       {sheet && <TxSheet tx={sheet.tx} preset={sheet.preset} onClose={() => setSheet(null)} />}
+      {trade && <TradeSheet key={trade.trade?.id ?? trade.side} {...trade} onClose={() => setTrade(null)} />}
       <NotificationInbox />
       <DayLimitWatcher />
     </UiCtx.Provider>

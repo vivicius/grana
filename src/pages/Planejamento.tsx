@@ -22,15 +22,16 @@ export default function Planejamento() {
   const cur = sums[sel];
   const [limitCat, setLimitCat] = useState<Category | null>(null);
 
-  const card = s.accounts.find((a) => a.type === "cartao" && !a.archived);
-  const invoices = useMemo(() => (card ? buildInvoices(card, s.txs, s.today) : []), [card, s.txs, s.today]);
-  const invRows = months.map((m) => ({ label: monthShort(m), values: [invoices.find((i) => i.month === m)?.total ?? 0], key: m }));
+  // todos os cartões juntos, por mês de vencimento
+  const invoices = useMemo(() => s.accounts.filter((a) => a.type === "cartao" && !a.archived).flatMap((c) => buildInvoices(c, s.txs, s.today)), [s.accounts, s.txs, s.today]);
+  const invRows = months.map((m) => ({ label: monthShort(m), values: [invoices.filter((i) => i.month === m).reduce((t, i) => t + i.total, 0)], key: m }));
 
   // o que já está previsto para o mês que vem
   const next = shiftMonth(now, 1);
   const nextBills = instancesFor(next, s.bills, s.billInstances).filter((i) => s.accById.get(i.accountId ?? s.billById.get(i.billId ?? "")?.accountId ?? "")?.type !== "cartao");
   const nextBillsSum = nextBills.reduce((a, i) => a + (amountOf(i, s.billById.get(i.billId ?? "")) ?? 0), 0);
-  const nextInv = invoices.find((i) => i.month === next);
+  const nextInvs = invoices.filter((i) => i.month === next);
+  const nextInv = nextInvs.length ? { total: nextInvs.reduce((t, i) => t + i.total, 0), items: nextInvs.flatMap((i) => i.items) } : null;
   const nextInstallments = nextInv?.items.filter((t) => t.status === "previsto").reduce((a, t) => a - t.amount, 0) ?? 0;
 
   const expenseCats = s.categories.filter((c) => c.kind === "despesa");

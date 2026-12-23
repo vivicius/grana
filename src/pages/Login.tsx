@@ -30,7 +30,7 @@ export default function Login({ error, onRetry }: { error?: string | null; onRet
         <button className="btn primary wide" onClick={go} disabled={busy}>
           {busy ? "Entrando…" : error ? "Entrar com outra conta Google" : "Entrar com Google"}
         </button>
-        <p className="muted small" style={{ margin: 0 }}>Só a sua conta tem acesso aos dados. Qualquer outra pessoa que entrar aqui não vê nada.</p>
+        <p className="muted small" style={{ margin: 0 }}>Só entra quem foi convidado, e cada pessoa vê apenas os próprios dados.</p>
       </div>
     </div>
   );

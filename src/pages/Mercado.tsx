@@ -1,6 +1,9 @@
 // Mercado: só informação (preço, variação, humor do mercado, notícias). Nada de "compre" ou "venda".
 import { useEffect, useMemo, useState } from "react";
 import { useStore } from "../data/store.tsx";
+import { isAsset, priceOf, tickerOf } from "../domain/assets.ts";
+import { assetPerf } from "../domain/invest.ts";
+import { priceFmt } from "../domain/trades.ts";
 import { brl, usd } from "../domain/money.ts";
 import { LineChart } from "../ui/charts.tsx";
 import { Icon } from "../ui/icons.tsx";
@@ -41,8 +44,11 @@ export default function Mercado() {
   const fng = useFng();
   const [range, setRange] = useState(30);
   const [topic, setTopic] = useState<"todas" | "cripto" | "mercado">("todas");
-  const btcAcc = s.accounts.find((a) => a.type === "cripto");
-  const value = btcAcc ? s.value(btcAcc.id) : 0;
+  const mine = s.accounts.filter((a) => isAsset(a) && !a.archived);
+  const btcs = mine.filter((a) => a.type === "cripto" && tickerOf(a) === "BTC");
+  const value = btcs.reduce((t, a) => t + s.value(a.id), 0);
+  const gain = btcs.reduce((t, a) => t + assetPerf(a, s.txs, s.value(a.id), s.today).gain, 0);
+  const since = btcs.some((a) => assetPerf(a, s.txs, s.value(a.id), s.today).sinceStart);
 
   const changes = useMemo(() => {
     if (!hist?.length || !s.btc) return { d7: s.market?.btc?.ch7d, d30: s.market?.btc?.ch30d };
@@ -56,7 +62,8 @@ export default function Mercado() {
   }), [hist, range]);
 
   const news = (s.market?.news ?? []).filter((n) => topic === "todas" || n.topic === topic);
-  const quotes = Object.entries(s.market?.quotes ?? {});
+  // cada ativo seu com a cotação de agora (o mesmo em dois lugares aparece uma vez)
+  const quotes = [...new Map(mine.filter((a) => tickerOf(a) !== "BTC").map((a) => [`${a.type}${tickerOf(a)}`, a])).values()].flatMap((a) => { const p = priceOf(a, s.prices); return p ? [{ a, p }] : []; });
 
   return (
     <div className="stack">
@@ -72,11 +79,11 @@ export default function Mercado() {
             <div>24 horas<b className={pctCls(s.btc?.ch24)}>{pct(s.btc?.ch24)}</b></div>
             <div>7 dias<b className={pctCls(changes.d7)}>{pct(changes.d7)}</b></div>
             <div>30 dias<b className={pctCls(changes.d30)}>{pct(changes.d30)}</b></div>
-            {btcAcc && <div>O seu<b><Money cents={value} /></b></div>}
+            {btcs.length > 0 && <div>O seu<b><Money cents={value} /></b></div>}
           </div>
-          {btcAcc && (
+          {btcs.length > 0 && (
             <div className="small" style={{ marginTop: 10 }}>
-              Desde que você começou a acompanhar aqui ({brl(btcAcc.initial)}): <b>{value >= btcAcc.initial ? "+" : "−"}{brl(Math.abs(value - btcAcc.initial))}</b>
+              {since ? "Desde que você começou a acompanhar aqui" : gain >= 0 ? "Seu lucro até agora" : "Seu prejuízo até agora"}: <b>{gain >= 0 ? "+" : "−"}{brl(Math.abs(gain))}</b>
             </div>
           )}
         </section>
@@ -112,7 +119,7 @@ export default function Mercado() {
             <li className="item"><span className="name"><b>Selic</b><span>juros básicos do país</span></span><b>{s.market?.selic != null ? `${s.market.selic.toFixed(2).replace(".", ",")}% a.a.` : "—"}</b></li>
             <li className="item"><span className="name"><b>IPCA 12 meses</b><span>inflação</span></span><b>{s.market?.ipca12m != null ? `${s.market.ipca12m.toFixed(2).replace(".", ",")}%` : "—"}</b></li>
             <li className="item"><span className="name"><b>Dólar</b><span>comercial</span></span><b>{s.market?.usdbrl ? brl(Math.round(s.market.usdbrl * 100)) : s.btc?.brl && s.btc.usd ? brl(Math.round((s.btc.brl / s.btc.usd) * 100)) : "—"}</b></li>
-            {quotes.map(([k, q]) => <li key={k} className="item"><span className="name"><b>{k}</b><span>cotação</span></span><b>{brl(Math.round(q.price * 100))} <span className={pctCls(q.ch)}>{pct(q.ch)}</span></b></li>)}
+            {quotes.map(({ a, p }) => <li key={a.id} className="item"><span className="name"><b>{a.type === "fundo" ? a.name : tickerOf(a)}</b><span>{a.type === "cripto" ? a.name : a.type === "fundo" ? "cota do fundo" : "bolsa"}</span></span><b>{priceFmt(p.brl)} <span className={pctCls(p.ch24)}>{pct(p.ch24)}</span></b></li>)}
           </ul>
           {!s.market && <p className="muted tiny">CDI, Selic e IPCA chegam pelo robô do GitHub (Banco Central), depois que ele estiver ligado.</p>}
         </section>

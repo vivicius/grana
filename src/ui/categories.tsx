@@ -4,16 +4,16 @@ import { createPortal } from "react-dom";
 import { newId, useStore } from "../data/store.tsx";
 import type { Category } from "../domain/types.ts";
 import { COLOR_CHOICES, Icon, ICON_CHOICES } from "./icons.tsx";
-import { CategoryPicker, CategorySelect, centsOf, centsToInput, MoneyInput, Seg, Sheet } from "./kit.tsx";
+import { CategoryPicker, CategorySelect, centsOf, centsToInput, MoneyInput, pickKeys, Seg, Sheet } from "./kit.tsx";
 
 export function Picker({ icon, color, onIcon, onColor }: { icon: string; color: string; onIcon: (v: string) => void; onColor: (v: string) => void }) {
   return (
     <>
       <div className="field"><span>Cor</span>
-        <div className="chips">{COLOR_CHOICES.map((c) => <button key={c} type="button" aria-label={c} className={`chip c-${c} ${color === c ? "on" : ""}`} style={{ width: 34, height: 34, padding: 0, background: "var(--block)", outline: color === c ? "3px solid var(--ink)" : undefined }} onClick={() => onColor(c)} />)}</div>
+        <div className="chips" role="radiogroup" onKeyDown={pickKeys}>{COLOR_CHOICES.map((c) => <button key={c} type="button" role="radio" aria-checked={color === c} tabIndex={color === c ? 0 : -1} aria-label={c} className={`chip c-${c} ${color === c ? "on" : ""}`} style={{ width: 34, height: 34, padding: 0, background: "var(--block)", outline: color === c ? "3px solid var(--ink)" : undefined }} onClick={() => onColor(c)} />)}</div>
       </div>
       <div className="field"><span>Ícone</span>
-        <div className="chips">{ICON_CHOICES.map((i) => <button key={i} type="button" aria-label={i} className={`chip c-${color} ${icon === i ? "on" : ""}`} style={{ padding: 7 }} onClick={() => onIcon(i)}><Icon name={i} size={18} /></button>)}</div>
+        <div className="chips" role="radiogroup" onKeyDown={pickKeys}>{ICON_CHOICES.map((i) => <button key={i} type="button" role="radio" aria-checked={icon === i} tabIndex={icon === i ? 0 : -1} aria-label={i} className={`chip c-${color} ${icon === i ? "on" : ""}`} style={{ padding: 7 }} onClick={() => onIcon(i)}><Icon name={i} size={18} /></button>)}</div>
       </div>
     </>
   );
@@ -60,7 +60,7 @@ export function CategoryChips({ value, onChange, kind }: { value: string | null;
   const [creating, setCreating] = useState(false);
   return (
     <>
-      <div className="chips">
+      <div className="chips" role="radiogroup" aria-label="Categoria" onKeyDown={pickKeys}>
         <CategoryPicker categories={s.categories} value={value} onChange={onChange} kind={kind} />
         <button type="button" className="chip" onClick={() => setCreating(true)}><Icon name="Plus" size={16} /> Nova</button>
       </div>

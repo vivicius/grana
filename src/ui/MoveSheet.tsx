@@ -62,7 +62,7 @@ export function MoveSheet({ mode, pocketId, suggest, onClose }: MoveRequest & { 
           ) : <p className="muted small" style={{ margin: 0 }}>Nenhuma caixinha {mode === "pegar" ? "com saldo" : "cadastrada"}. Crie em Ajustes › Contas.</p>}
         </div>
 
-        <MoneyInput value={v} onChange={setV} autoFocus={!suggest} />
+        <MoneyInput value={v} onChange={setV} autoFocus={!suggest} pad />
         <div className="chips">
           {quick.map(([label, value]) => (
             <button key={label} type="button" className={`chip ${cents === value ? "on" : ""}`} onClick={() => setV(centsToInput(value))}>{label}</button>
@@ -77,7 +77,7 @@ export function MoveSheet({ mode, pocketId, suggest, onClose }: MoveRequest & { 
         <p className={`small ${tooMuch ? "neg strong" : "muted"}`} style={{ margin: 0 }}>
           {tooMuch ? `Só tem ${brl(available)} em ${s.accById.get(from)?.name}.` : `${s.accById.get(from)?.name} fica com ${brl(available - cents)} · ${s.accById.get(to)?.name} fica com ${brl(s.value(to) + cents)}`}
         </p>
-        <button className="btn primary" disabled={!cents || !pocket || !mainId || tooMuch} onClick={go}>
+        <button className="btn primary sheet-foot-btn" disabled={!cents || !pocket || !mainId || tooMuch} onClick={go}>
           <Icon name={mode === "pegar" ? "ArrowDownLeft" : "ArrowUpRight"} size={18} />
           {cents ? (mode === "pegar" ? ` Pegar ${brl(cents)} de ${pocketAcc?.name ?? ""}` : ` Guardar ${brl(cents)} em ${pocketAcc?.name ?? ""}`) : mode === "pegar" ? " Pegar" : " Guardar"}
         </button>

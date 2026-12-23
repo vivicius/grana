@@ -1,27 +1,29 @@
 import { itemInvoiceMonth } from "./card.ts";
+import { priceOf } from "./assets.ts";
 import { inStartingValue } from "./start.ts";
+import { tracked, tradesBalance } from "./trades.ts";
 import { monthOf } from "./dates.ts";
 import type { Account, Category, Market, Tx } from "./types.ts";
 
 /** Saldo = valor inicial + lançamentos confirmados desde a data inicial (até `upTo`, se dado). */
 export function balanceOf(acc: Account, txs: Tx[], upTo?: string): number {
-  let s = acc.initial;
+  // ativo com compras lançadas: o custo do que ele tem + a variação de preço que o robô registra (a transferência já está na compra)
+  const byTrades = tracked(acc);
+  let s = byTrades ? tradesBalance(acc, upTo) : acc.initial;
   for (const t of txs) {
     if (t.accountId !== acc.id || t.status !== "ok" || inStartingValue(acc, t)) continue;
+    if (byTrades && t.kind !== "rendimento" && t.kind !== "ajuste") continue;
     if (upTo && t.date > upTo) continue;
     s += t.amount;
   }
   return s;
 }
 
-/** Quanto vale hoje: cripto e ação pela cotação (se houver quantidade), o resto pelo saldo. */
+/** Quanto vale hoje: cripto, ação e fundo pela cotação (se houver quantidade), o resto pelo saldo. */
 export function marketValue(acc: Account, balance: number, market?: Market | null): number {
-  if (acc.type === "cripto" && acc.qty && market?.btc?.brl) return Math.round(acc.qty * market.btc.brl * 100);
-  if (acc.type === "acao" && acc.qty && acc.ticker) {
-    const q = market?.quotes?.[acc.ticker];
-    if (q) return Math.round(acc.qty * q.price * 100);
-  }
-  return balance;
+  if (tracked(acc) && !acc.qty) return 0; // vendeu tudo
+  const p = acc.qty ? priceOf(acc, market) : null;
+  return p ? Math.round(acc.qty! * p.brl * 100) : balance;
 }
 
 /** Mês em que um lançamento "conta": cartão pelo vencimento da fatura, o resto pela data. */

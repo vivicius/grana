@@ -1,6 +1,6 @@
 // O que todo começo tem: categorias e algumas regras genéricas. Ids fixos "seed_*": semear duas vezes não duplica nada.
 // IMPORTANTE: nada pessoal aqui (este código vai para um repositório público e para o site).
-// Os valores do Vini ficam em C:\Financas-segredos\grana-inicio.json e entram pelo app em Ajustes > Seus dados.
+// Os valores do dono ficam em C:\Financas-segredos\grana-inicio.json e entram pelo app em Ajustes > Seus dados.
 import type { Category, Rule } from "../domain/types.ts";
 import type { Col, Row } from "./repo.ts";
 
