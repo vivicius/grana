@@ -71,7 +71,8 @@ export function Sheet({ title, onClose, children, wide }: { title: ReactNode; on
   );
 }
 
-export const isTouch = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
+/** Celular ou tablet. Notebook com tela de toque também responde "coarse", mas tem teclado: Windows e ChromeOS contam como computador. */
+export const isTouch = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches && !/Windows|CrOS/.test(navigator.userAgent);
 
 const PAD: [PadKey, string, string][] = [
   ["7", "7", ""], ["8", "8", ""], ["9", "9", ""], ["/", "÷", "dividido"], ["apaga", "⌫", "apagar"],
@@ -82,8 +83,8 @@ const PAD: [PadKey, string, string][] = [
 
 /**
  * Campo de dinheiro grande. Guarda o texto; o valor sai em centavos (ou null). Aceita conta: 15,99+2, 3×4,50.
- * `pad` = teclado de números sempre aberto. Sem ele, no celular o teclado abre ao tocar no campo (no lugar do teclado
- * do sistema, que não tem + − × ÷); no computador não abre nada: é só digitar a conta no teclado de verdade.
+ * No celular, `pad` = teclado de números sempre aberto; sem ele, o teclado abre ao tocar no campo (no lugar do teclado
+ * do sistema, que não tem + − × ÷); no computador ele nunca aparece: é só digitar a conta no teclado de verdade.
  */
 export function MoneyInput({ value, onChange, autoFocus, label = "Valor", pad = false }: { value: string; onChange: (v: string) => void; autoFocus?: boolean; label?: string; pad?: boolean }) {
   const [open, setOpen] = useState(pad);
@@ -121,7 +122,7 @@ export function MoneyInput({ value, onChange, autoFocus, label = "Valor", pad = 
         />
         {isCalc && <b className="calc-result" aria-live="polite">{result != null ? `= ${brl(result).replace("R$", "").trim()}` : "…"}</b>}
       </label>
-      {open && (pad || isTouch) && (
+      {open && isTouch && (
         // fora do Tab: quem usa teclado digita direto e o Tab já vai para o próximo campo
         <div className="pad" role="group" aria-label="Teclado de números" onPointerDown={(e) => e.preventDefault()}>
           {PAD.map(([k, l, name]) => (
