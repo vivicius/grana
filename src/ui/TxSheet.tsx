@@ -115,7 +115,7 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
     () => (editing && tx && !isTransfer ? learnFromNotification(tx, { name: label, categoryId: cat }, s.rules, s.txs, newId) : null),
     [editing, tx, isTransfer, label, cat, s.rules, s.txs],
   );
-  const [learnOn, setLearnOn] = useState(true);
+  const [learnOn, setLearnOn] = useState(false);
 
   function save() {
     if (!ok || !cents) return;
