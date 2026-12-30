@@ -74,8 +74,9 @@ export function BoletoList() {
           const { from, subject } = senderOf(i.emailSubject);
           return (
             <li key={i.id} className="item" style={{ flexWrap: "wrap" }}>
-              <span className="name"><b>{payee}</b><span style={{ color: "inherit" }}>{b.dueDate ? `vence ${dayLabel(b.dueDate)}` : `chegou ${dayLabel(b.date)}`}{subject ? ` · “${subject}”` : ""}{from ? ` · de ${from}` : ""}</span></span>
+              <span className="name"><b>{payee}</b><span style={{ color: "inherit" }}>{b.dueDate ? `vence ${dayLabel(b.dueDate)}` : `chegou ${dayLabel(b.date)}`}{subject ? ` · “${subject}”` : ""}</span></span>
               <span className="amt">{b.amount ? brl(b.amount) : "—"}</span>
+              {from && <span className="small" style={{ flexBasis: "100%", overflowWrap: "anywhere" }}>Veio de {from}</span>}
               {clash && <span className="small" style={{ flexBasis: "100%" }}><Icon name="Warning" size={15} /> <b>Diferente do boleto que já está em {bill!.name}.</b> Pode ser golpe: compare antes de pagar.</span>}
               <span className="row" style={{ gap: 6, flexBasis: "100%" }}>
                 {bill && <button className="btn sm" onClick={() => put(i, bill, false)}>{clash ? "Comparar os dois" : `É ${bill.name}`}</button>}
