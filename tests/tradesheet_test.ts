@@ -28,3 +28,9 @@ Deno.test("baixar e colar de volta não duplica nada", () => {
   const again = plan(tradesCsv(a.accounts), a.accounts);
   assertEquals([again.added, again.repeated], [0, 3]);
 });
+
+Deno.test("cola do Excel com 1.500 no total: mil e quinhentos reais, sem mexer na quantidade de cripto", () => {
+  const [eth, acao] = parsePasted("Data\tAtivo\tQuantidade\tTotal\n10/12/2026\tETH\t0.125\t1.500\n10/12/2026\tPETR4\t1.500\t45.000", "2026-12-20");
+  assertEquals([eth.trade?.qty, eth.trade?.total], [0.125, 150000]);
+  assertEquals([acao.trade?.qty, acao.trade?.total], [1500, 4500000]);
+});

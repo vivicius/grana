@@ -1,6 +1,6 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import { buildInvoices, invoiceOf } from "../src/domain/card.ts";
-import { brl, parseBRL, splitCents } from "../src/domain/money.ts";
+import { brl, evalMoney, parseBRL, splitCents } from "../src/domain/money.ts";
 import type { Account, Tx } from "../src/domain/types.ts";
 
 const card: Account = {
@@ -108,4 +108,11 @@ Deno.test("pagou a mais: a diferença vira crédito na fatura seguinte", () => {
   const jan = inv.find((i) => i.month === "2027-01")!;
   assertEquals(jan.carried, -5000);
   assertEquals(jan.total, 3000);
+});
+
+Deno.test("ponto seguido de três números é milhar; o resto continua como era", () => {
+  const casos: [string, number][] = [["1.500", 150000], ["R$ 1.500", 150000], ["-1.500", -150000], ["12.345.678", 1234567800], ["150.000", 15000000],
+    ["1.5", 150], ["1.50", 150], ["70.21", 7021], ["0.125", 13], ["1.500,50", 150050], ["1500", 150000], ["1500.50", 150050], ["1,500", 150]];
+  for (const [t, c] of casos) assertEquals(parseBRL(t), c, t);
+  assertEquals([evalMoney("1.500+2"), evalMoney("3x1.500")], [150200, 450000]);
 });

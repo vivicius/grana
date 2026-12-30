@@ -89,7 +89,7 @@ export function TradeSheet({ acc: fixed, trade, side: side0, many, onClose }: Tr
   // ---------- dois campos bastam ----------
   const has = (f: Field) => typed.includes(f);
   const got = {
-    qty: has("qty") ? parseQty(val.qty) : null,
+    qty: has("qty") ? parseQty(val.qty, ref?.type === "acao") : null,
     price: has("price") ? parseQty(val.price) : null,
     total: has("total") ? money(val.total) : null,
   };
@@ -120,7 +120,7 @@ export function TradeSheet({ acc: fixed, trade, side: side0, many, onClose }: Tr
   } : null;
   // ativo que já estava aqui, mas sem quantidade: sem ela o valor antigo sumiria
   const needHad = !!found && !tracked(found) && !found.qty && s.value(found.id) > 0;
-  const hadQty = needHad ? parseQty(had) : null;
+  const hadQty = needHad ? parseQty(had, ref?.type === "acao") : null;
   const before = found ? withOpening(found, s, hadQty) : [];
   const after = next ? position([...before.filter((t) => t.id !== next.id), next]) : null;
   const mine = after?.rows.find((r) => r.trade.id === next?.id);

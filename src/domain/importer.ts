@@ -56,6 +56,9 @@ function cents(s: string): number {
   return v;
 }
 
+/** No OFX o ponto é sempre decimal ("1.500" = 1,50), ao contrário do que a pessoa digita. */
+const ofxCents = (s: string) => (/^[-+]?\d+\.\d+$/.test(s) ? Math.round(Number(s) * 100) : cents(s));
+
 /** Linhas sem identificador (fatura do cartão): id por data|valor|texto, repetições viram #1, #2… */
 function withIds(rows: (Omit<ParsedRow, "externalId"> & { id: string })[]): ParsedRow[] {
   if (rows.every((r) => r.id)) return rows.map(({ id, ...r }) => ({ ...r, externalId: id }));
@@ -102,7 +105,7 @@ function fromOfx(text: string): ParseResult {
     kind: /<CREDITCARDMSGSRSV1>/i.test(text) ? "cartao" : "conta",
     rows: withIds(blocks.map((b) => ({
       date: parseDate(tag(b, "DTPOSTED")),
-      amount: cents(tag(b, "TRNAMT")),
+      amount: ofxCents(tag(b, "TRNAMT")),
       description: tag(b, "MEMO") || tag(b, "NAME"),
       id: tag(b, "FITID"),
     }))),

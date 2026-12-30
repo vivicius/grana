@@ -88,11 +88,11 @@ export function parsePasted(text: string, today: string): PastedRow[] {
     if (!guess) return bad("não reconheci o ativo");
     const side = v.side ? sideOf(v.side) : "compra";
     if (!side) return bad(`não entendi a operação “${v.side}”`);
-    const qty = parseQty(v.qty ?? "") ?? 0, price = parseQty(v.price ?? ""), sum = parseQty(v.total ?? "");
+    const qty = parseQty(v.qty ?? "", guess.type === "acao") ?? 0, price = parseQty(v.price ?? ""), sum = parseQty(v.total ?? "", true);
     const reais = sum || (price && qty ? price * qty : 0);
     if (side !== "rendimento" && !qty) return bad("falta a quantidade");
     if (side !== "ganho" && !reais) return bad("falta o preço ou o total");
-    const fee = Math.round((parseQty(v.fee ?? "") ?? 0) * 100);
+    const fee = Math.round((parseQty(v.fee ?? "", true) ?? 0) * 100);
     return {
       line, guess, name: v.name, bank: v.where ? bankKey(v.where) : undefined,
       trade: { side, date, qty: side === "rendimento" ? 0 : qty, total: side === "ganho" ? 0 : Math.round(reais * 100), ...(fee ? { fee } : {}), ...(v.note ? { note: v.note } : {}) },

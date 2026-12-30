@@ -199,3 +199,8 @@ Deno.test("o que veio da notificação do celular não duplica quando a fatura c
   const { drafts } = toDrafts(cardFile("2026-12-15,Uber *Trip,17.93\n2026-12-15,Padaria,9.00\n"), card, [fromPhone], ctx);
   assertEquals(drafts.map((d) => [d.duplicate, d.matchId ?? null]), [[true, "ntf_1765850000"], [false, null]]);
 });
+
+Deno.test("OFX com três casas depois do ponto continua decimal", () => {
+  const r = parseStatement("a.ofx", "<OFX><STMTTRN><DTPOSTED>20261101<TRNAMT>-1.500<FITID>x1<MEMO>Padaria</STMTTRN></OFX>");
+  assertEquals(r.rows[0].amount, -150);
+});

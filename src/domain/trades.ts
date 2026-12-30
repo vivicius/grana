@@ -1,5 +1,6 @@
 // Compras e vendas de um ativo (cripto, ação, FII, fundo): preço médio, lucro de cada compra e lucro já realizado.
 // O preço médio é o da Receita: só compra muda a média; venda tira pela média e o que sobra é lucro (ou prejuízo).
+import { isThousands } from "./money.ts";
 import type { Account, Trade, Tx } from "./types.ts";
 
 export interface TradeRow { trade: Trade; qtyAfter: number; avgAfter: number; profit: number | null } // profit: só nas vendas, em centavos
@@ -101,12 +102,15 @@ export function paymentOf(cents: number, date: string, side: "compra" | "venda" 
   return best;
 }
 
-/** Números com vírgula: "1.234,5678", "0,00012", "0.5" -> número. null = não entendi. */
-export function parseQty(text: string): number | null {
+/**
+ * Números com vírgula: "1.234,5678", "0,00012", "0.5" -> número. null = não entendi.
+ * "1.500" sozinho é dúvida: em cripto e cota de fundo é 1,5; em dinheiro e em ação (`thousands`), mil e quinhentos.
+ */
+export function parseQty(text: string, thousands = false): number | null {
   let t = text.replace(/[^\d.,-]/g, "");
   if (!t) return null;
   if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
-  else if ((t.match(/\./g)?.length ?? 0) > 1) t = t.replace(/\./g, "");
+  else if ((thousands && isThousands(t)) || (t.match(/\./g)?.length ?? 0) > 1) t = t.replace(/\./g, "");
   const n = Number(t);
   return Number.isFinite(n) && n >= 0 ? n : null;
 }

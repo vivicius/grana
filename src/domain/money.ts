@@ -12,7 +12,10 @@ export const brlPlain = (cents: number) => brl(cents).replace(/^-?R\$\s?/, (m) =
 /** Dólar sem centavos para cotações grandes: 98420 -> "US$ 98.420" */
 export const usd = (dollars: number) => `US$ ${fmtUsd.format(dollars)}`;
 
-/** "6,25" | "1.234,5" | "R$ 70.21" | "70" -> centavos. Texto inválido -> null. */
+/** "1.500" e "12.345.678": ponto seguido de exatamente três números é milhar. "0.125" não é. */
+export const isThousands = (t: string) => /^[1-9]\d{0,2}(\.\d{3})+$/.test(t);
+
+/** "6,25" | "1.234,5" | "R$ 70.21" | "1.500" | "70" -> centavos. Texto inválido -> null. */
 export function parseBRL(text: string): number | null {
   let t = text.replace(/[R$\s]/g, "").trim();
   if (!t) return null;
@@ -20,7 +23,7 @@ export function parseBRL(text: string): number | null {
   t = t.replace(/^[-+]/, "");
   if (t.includes(",") && t.includes(".")) t = t.replace(/\./g, "").replace(",", ".");
   else if (t.includes(",")) t = t.replace(",", ".");
-  else if ((t.match(/\./g)?.length ?? 0) > 1) t = t.replace(/\./g, "");
+  else if (isThousands(t) || (t.match(/\./g)?.length ?? 0) > 1) t = t.replace(/\./g, "");
   if (!/^\d+(\.\d{0,2})?$/.test(t) && !/^\d+\.\d+$/.test(t)) return null;
   const n = Math.round(Number(t) * 100);
   return Number.isFinite(n) ? (neg ? -n : n) : null;

@@ -66,3 +66,8 @@ Deno.test("o Pix para a corretora que o banco já avisou é o pagamento da compr
   assertEquals(paymentOf(50000, "2026-12-20", "compra", [pix], [conta])?.id, "p");
   assertEquals([paymentOf(50000, "2026-12-25", "compra", [pix], [conta]), paymentOf(50000, "2026-12-20", "compra", [{ ...pix, transferId: "x" }], [conta]), paymentOf(50000, "2026-12-20", "venda", [pix], [conta])], [null, null, null]);
 });
+
+Deno.test("quantidade: em cripto o ponto continua decimal; em ação, 1.500 são mil e quinhentas", () => {
+  assertEquals([parseQty("0.125"), parseQty("1.500"), parseQty("2.345")], [0.125, 1.5, 2.345]);
+  assertEquals([parseQty("1.500", true), parseQty("0.125", true), parseQty("10.5", true)], [1500, 0.125, 10.5]);
+});
