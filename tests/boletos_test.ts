@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { boletoNotice, boletoPaid, placeBoleto } from "../src/domain/boletos.ts";
+import { boletoNotice, boletoPaid, placeBoleto, senderOf } from "../src/domain/boletos.ts";
 import { notificationTx } from "../src/domain/notify.ts";
 import { aliasOf, guessBill } from "../src/domain/payees.ts";
 import type { Account, Bill, BillInstance, Category, InboxItem } from "../src/domain/types.ts";
@@ -72,4 +72,48 @@ Deno.test("robô: boleto conhecido entra nas contas sem gasto; desconhecido fica
   const p = planPhone({ accounts, txs: [], rules: [], categories: cats, inbox: [aviso, item("ntf_5", "Você tem um novo boleto", "EMPRESA QUALQUER - R$ 50,00")], settings: null, bills: [bill("luz", "Copel", 28)], billInstances: [] }, "2026-12-22");
   assertEquals([p.txs.length, p.bills.map((b) => b.id), p.removes], [0, ["luz_2026-12"], ["ntf_1"]]);
   assertEquals(p.notes.map((n) => n.url), ["./#/contas", "./#/contas"]);
+});
+
+// Um boleto falso por e-mail, com o nome da mesma conta, não pode trocar o código do verdadeiro.
+const certo = { amount: 12345, date: "2026-12-22", dueDate: "2027-01-10", barcode: "1".repeat(47), pix: "PIX-CERTO", from: "contas@luz.example", source: "claude" as const };
+const falso = { ...certo, date: "2026-12-26", barcode: undefined, pix: "PIX-FALSO", from: "golpe@outro.example" };
+
+Deno.test("boleto com outro código nunca troca o que já está: mostra os dois e espera a escolha", () => {
+  const luz = bill("luz", "Copel", 28, "en");
+  const inst = placeBoleto(certo, luz, [])!.inst;
+  assertEquals([inst.pix, inst.codeFrom], ["PIX-CERTO", "contas@luz.example"]);
+  const casos = {
+    "mesmo valor": falso,
+    "sem valor": { ...falso, amount: null },
+    "sem valor nem vencimento": { ...falso, amount: null, dueDate: null },
+    "outro valor": { ...falso, amount: 99900 },
+    "outro código de barras": { ...falso, pix: undefined, barcode: "2".repeat(47) },
+    "um dos dois diferente": { ...falso, barcode: "1".repeat(47) },
+  };
+  for (const [caso, b] of Object.entries(casos)) {
+    const p = placeBoleto(b, luz, [inst])!;
+    assertEquals([p.clash?.pix, p.clash?.barcode, p.clash?.codeFrom], ["PIX-CERTO", "1".repeat(47), "contas@luz.example"], caso);
+  }
+  // conta que só tinha código de barras: um Pix sozinho também é outro código
+  assertEquals(!!placeBoleto(falso, luz, [{ ...inst, pix: undefined }])!.clash, true);
+  // escolheu o novo: não sobra código do antigo misturado
+  const novo = placeBoleto(falso, luz, [inst])!.inst;
+  assertEquals([novo.pix, novo.barcode, novo.codeFrom], ["PIX-FALSO", undefined, "golpe@outro.example"]);
+});
+
+Deno.test("o mesmo boleto de novo, ou o código que faltava, continua entrando sozinho", () => {
+  const luz = bill("luz", "Copel", 28, "en");
+  const inst = placeBoleto(certo, luz, [])!.inst;
+  const pontos = "1".repeat(5) + "." + "1".repeat(42); // mesma linha digitável, com pontuação
+  assertEquals(placeBoleto({ ...certo, barcode: pontos }, luz, [inst])!.clash, undefined);
+  const aviso1 = placeBoleto({ amount: 12345, date: "2026-12-22", source: "celular" }, luz, [])!.inst;
+  const junto = placeBoleto(certo, luz, [aviso1])!;
+  assertEquals([junto.repeated, junto.clash, junto.inst.pix, junto.inst.codeFrom], [true, undefined, "PIX-CERTO", "contas@luz.example"]);
+});
+
+Deno.test("quem mandou: vem na frente do assunto e o assunto não consegue fingir outro remetente", () => {
+  assertEquals(senderOf("contas@luz.example · Sua conta chegou"), { from: "contas@luz.example", subject: "Sua conta chegou" });
+  assertEquals(senderOf("golpe@outro.example · contas@luz.example · Sua conta"), { from: "golpe@outro.example", subject: "contas@luz.example · Sua conta" });
+  assertEquals(senderOf("Sua conta chegou"), { from: null, subject: "Sua conta chegou" });
+  assertEquals(senderOf(undefined), { from: null, subject: "" });
 });

@@ -86,7 +86,8 @@ export function NotificationInbox() {
       toast(`Do celular: ${added.length} lançamentos`, () => undo.reverse().forEach((f) => f()));
     }
   }, [s.ready, s.inbox, s.txs, s.accounts, s.rules, s.categories, s.bills, s.billInstances]); // eslint-disable-line react-hooks/exhaustive-deps
-  // o mesmo boleto que o celular já avisou chegou pelo e-mail: só completa a conta (vencimento, código, Pix)
+  // o mesmo boleto que o celular já avisou chegou pelo e-mail: só completa o que faltava (vencimento, código, Pix).
+  // Se o código for outro, não mexe: fica em "Boletos para conferir", com os dois lado a lado
   useEffect(() => {
     if (!s.ready) return;
     let insts = s.billInstances;
@@ -94,7 +95,7 @@ export function NotificationInbox() {
       if (it.type !== "boleto" || seen.current.has(it.id)) continue;
       const bill = guessBill(it.payee ?? "", s.bills, s.categories);
       const put = bill && placeBoleto(emailBoleto(it), bill, insts);
-      if (!put?.repeated) continue;
+      if (!put?.repeated || put.clash) continue;
       seen.current.add(it.id);
       if (put.remove) s.remove("billInstances", put.remove);
       s.upsert("billInstances", put.inst);

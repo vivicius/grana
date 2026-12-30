@@ -104,6 +104,7 @@ function BillAmountSheet({ inst, onClose }: { inst: BillInstance; onClose: () =>
         <MoneyInput value={v} onChange={setV} autoFocus />
         {inst.barcode && <button className="btn" onClick={() => copy(inst.barcode!)}><Icon name="Copy" size={17} /> Copiar código de barras</button>}
         {inst.pix && <button className="btn" onClick={() => copy(inst.pix!)}><Icon name="Copy" size={17} /> Copiar Pix copia-e-cola</button>}
+        {inst.codeFrom && (inst.barcode || inst.pix) && <p className="muted small" style={{ margin: 0, overflowWrap: "anywhere" }}>O código veio do e-mail de <b>{inst.codeFrom}</b>. Antes de pagar, confira no banco o nome de quem recebe.</p>}
         <div className="row">
           <button type="submit" className="btn grow" disabled={!cents}>Só salvar o valor</button>
           {!inst.paid && <button type="button" className="btn primary grow" disabled={!cents} onClick={() => { const linked = s.toggleBill(inst, bill, cents); toast(linked ? `${name} paga com a cobrança que já estava lançada` : `${name} paga: ${brl(cents ?? 0)}`); onClose(); }}>Marcar como paga</button>}
