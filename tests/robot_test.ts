@@ -88,3 +88,43 @@ Deno.test("notificações: respeita o que ele ligou e não repete", () => {
   const now = 100 * 86400000;
   assertEquals(markNotified({ velho: 1, novo: now - 1000 }, ["x"], now), { novo: now - 1000, x: now });
 });
+
+// A rodada das 23:40 às vezes só começa depois da meia-noite.
+const fimDoMes = { ...BILLS[1], id: "bill_dia31", name: "Internet", dueDay: 31 };
+const entrada: Tx = { id: "pix9", date: "2026-12-20", amount: 50000, accountId: "conta", kind: "receita", categoryId: null, description: "Pix", name: "Pix", status: "ok", source: "manual", createdAt: 0 };
+const virada = (today: string, over: Partial<Data> = {}) => planDaily(base({ market: null, bills: [fimDoMes], txs: [entrada], ...over }), today, 1);
+const debitos = (r: ReturnType<typeof planDaily>) => txWrites(r.writes).map((t) => [t.id, t.date, t.amount]);
+
+Deno.test("virada do mês: o débito do dia 31 é lançado mesmo se o robô rodar em janeiro, com a data do vencimento", () => {
+  for (const day of ["2027-01-01", "2027-01-02"]) assertEquals(debitos(virada(day)), [["bill_bill_dia31_2026-12", "2026-12-31", -9900]], day);
+  assertEquals(debitos(virada("2026-12-31")), [["bill_bill_dia31_2026-12", "2026-12-31", -9900]]);
+  // rodou no dia 31 e de novo depois da virada: não paga duas vezes
+  const first = virada("2026-12-31");
+  const paid = first.writes.find((w) => w.col === "billInstances")!.data as never;
+  assertEquals(virada("2027-01-01", { billInstances: [paid], txs: [entrada, ...txWrites(first.writes)] }).writes, []);
+  // a cobrança que o banco já avisou é só ligada
+  const ntf: Tx = { ...entrada, id: "ntf_31", date: "2026-12-31", amount: -9900, kind: "despesa", source: "notificacao" };
+  assertEquals(debitos(virada("2027-01-01", { txs: [entrada, ntf] })), [["ntf_31", "2026-12-31", -9900]]);
+});
+
+Deno.test("virada do mês: não ressuscita conta antiga do mês passado nem de antes de o app começar", () => {
+  assertEquals(virada("2027-01-01", { bills: [{ ...fimDoMes, dueDay: 20 }] }).writes, []);
+  const novo = ACCOUNTS.map((a) => ({ ...a, initialDate: "2027-01-01" }));
+  assertEquals(virada("2027-01-01", { accounts: novo }).writes, []);
+});
+
+Deno.test("virada do mês: sem saldo, avisa uma vez dizendo o dia em que venceu", () => {
+  const r = virada("2027-01-01", { txs: [] });
+  assertEquals(r.notes.map((n) => [n.key, n.body.startsWith("Venceu dia 31/12")]), [["autofail_bill_dia31_2026-12", true]]);
+});
+
+Deno.test("lembrete: rodada que pulou um dia avisa no dia do vencimento, e nunca duas vezes", () => {
+  const agua = { ...BILLS[1], id: "agua", name: "Água", autoDebit: false, dueDay: 15 };
+  const on = (day: string) => virada(day, { bills: [agua] }).notes;
+  assertEquals(on("2027-01-13"), []);
+  assertEquals(on("2027-01-14").map((n) => [n.key, n.title]), [["amanha_agua_2027-01", "Água vence amanhã"]]);
+  assertEquals(on("2027-01-15").map((n) => [n.key, n.title]), [["amanha_agua_2027-01", "Água vence hoje"]]);
+  assertEquals(pickNotes(on("2027-01-15"), { theme: "auto", notified: { "amanha_agua_2027-01": 1 } }), []);
+  const luz = (day: string) => virada(day, { bills: [{ ...agua, amount: null }] }).notes.map((n) => n.key);
+  assertEquals([luz("2027-01-11"), luz("2027-01-12"), luz("2027-01-13")], [[], ["valor_agua_2027-01"], ["valor_agua_2027-01"]]);
+});

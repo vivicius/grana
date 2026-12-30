@@ -30,6 +30,7 @@ export interface Note {
 }
 
 const MAX_BACKFILL_DAYS = 10; // se o GitHub pular uns dias, o robô repõe os rendimentos que faltaram
+const LATE_DAYS = 3; // a rodada das 23:40 às vezes só começa depois da meia-noite: o que venceu no fim do mês passado ainda vale
 
 export function planDaily(d: Data, today: string, now: number): { writes: Write[]; notes: Note[] } {
   const writes: Write[] = [];
@@ -75,8 +76,11 @@ export function planDaily(d: Data, today: string, now: number): { writes: Write[
 
   // 3) contas do mês: débito automático e lembretes
   const tomorrow = addDays(today, 1);
-  const months = [...new Set([monthOf(today), monthOf(tomorrow)])];
-  const insts = months.flatMap((m) => instancesFor(m, d.bills, d.billInstances));
+  const lateFrom = addDays(today, -LATE_DAYS);
+  const months = [...new Set([monthOf(lateFrom), monthOf(today), monthOf(tomorrow)])];
+  const insts = months.flatMap((m) => instancesFor(m, d.bills, d.billInstances))
+    // do mês passado, só o que venceu nestes dias (o resto já teve a vez dele)
+    .filter((i) => i.month >= monthOf(today) || (i.dueDate ?? "") >= lateFrom);
   for (const inst of insts) {
     if (inst.paid) continue;
     const bill = inst.billId ? billById.get(inst.billId) : undefined;
@@ -86,6 +90,9 @@ export function planDaily(d: Data, today: string, now: number): { writes: Write[
     const acc = accById.get(inst.accountId ?? bill?.accountId ?? "");
     const bal = acc ? balanceOf(acc, txs, today) : 0;
     const due = inst.dueDate ?? "";
+    const late = due < today && due >= lateFrom;
+    // venceu antes de a conta existir no app: o saldo do começo já conta com isso
+    if (inst.month < monthOf(today) && acc && due <= acc.initialDate) continue;
 
     if (bill?.autoDebit && acc && due && due <= today) {
       // a cobrança já veio (notificação do banco, lançada à mão): só liga ela à conta, sem cobrar de novo
@@ -96,26 +103,27 @@ export function planDaily(d: Data, today: string, now: number): { writes: Write[
         continue;
       }
       if (shouldAutoDebit(inst, bill, bal, today)) {
-        const tx: Tx = { ...payBillTx(inst, bill, today, now), source: "robo" };
+        const tx: Tx = { ...payBillTx(inst, bill, late ? due : today, now), source: "robo" };
         addTx(tx);
         writes.push({ col: "billInstances", data: { ...inst, paid: true, txId: tx.id, autoDebitFailed: false } });
         notes.push({ key: `auto_${inst.id}`, kind: "bills", title: `${name} paga`, body: `${brl(amount ?? 0)} saiu da ${acc.name} no débito automático.`, url: "./#/contas", tag: `conta_${inst.id}` });
       } else if (amount != null && !inst.autoDebitFailed) {
         writes.push({ col: "billInstances", data: { ...inst, autoDebitFailed: true } });
-        notes.push({ key: `autofail_${inst.id}`, kind: "bills", title: `Sem saldo para ${name}`, body: `Vence hoje: ${brl(amount)}. A ${acc.name} tem ${brl(bal)}. Pague e marque no app.`, url: "./#/contas", tag: `conta_${inst.id}` });
+        notes.push({ key: `autofail_${inst.id}`, kind: "bills", title: `Sem saldo para ${name}`, body: `${due < today ? `Venceu dia ${dayLabel(due)}` : "Vence hoje"}: ${brl(amount)}. A ${acc.name} tem ${brl(bal)}. Pague e marque no app.`, url: "./#/contas", tag: `conta_${inst.id}` });
       }
       continue;
     }
 
-    if (due === tomorrow) {
+    // hoje também: se a rodada de ontem atrasou para hoje, ninguém avisou ainda (quem já foi avisado não recebe de novo: a chave é a mesma)
+    if (due === tomorrow || due === today) {
       if (bill?.autoDebit) {
         if (amount != null && acc && bal < amount) {
           notes.push({ key: `saldo_${inst.id}`, kind: "bills", title: `Saldo baixo para ${name}`, body: `Amanhã o débito automático tira ${brl(amount)} e a ${acc.name} tem ${brl(bal)}.`, url: "./#/contas", tag: `conta_${inst.id}` });
         }
       } else if (acc?.type !== "cartao") { // no cartão a cobrança é automática: não precisa lembrar
-        notes.push({ key: `amanha_${inst.id}`, kind: "bills", title: `${name} vence amanhã`, body: amount != null ? `${brl(amount)}${acc ? ` · ${acc.name}` : ""}` : "Ainda sem valor: abra o app para preencher.", url: "./#/contas", tag: `conta_${inst.id}` });
+        notes.push({ key: `amanha_${inst.id}`, kind: "bills", title: `${name} vence ${due === today ? "hoje" : "amanhã"}`, body: amount != null ? `${brl(amount)}${acc ? ` · ${acc.name}` : ""}` : "Ainda sem valor: abra o app para preencher.", url: "./#/contas", tag: `conta_${inst.id}` });
       }
-    } else if (amount == null && due && daysBetween(today, due) === 3) {
+    } else if (amount == null && due && [2, 3].includes(daysBetween(today, due))) {
       notes.push({ key: `valor_${inst.id}`, kind: "bills", title: `${name}: falta o valor`, body: `Vence dia ${dayLabel(due)}. Quando a conta chegar, preencha no app.`, url: "./#/contas", tag: `conta_${inst.id}` });
     }
   }
