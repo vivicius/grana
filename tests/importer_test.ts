@@ -1,7 +1,9 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { cleanName, parseStatement, suggestPattern, toDrafts } from "../src/domain/importer.ts";
+import { cleanName, finalizeImport, parseStatement, suggestPattern, toDrafts } from "../src/domain/importer.ts";
 import { matchRule } from "../src/domain/rules.ts";
 import { balanceOf } from "../src/domain/balances.ts";
+import { buildInvoices } from "../src/domain/card.ts";
+import { addMonths } from "../src/domain/dates.ts";
 import type { Account, Rule, Tx } from "../src/domain/types.ts";
 
 const conta: Account = { id: "conta", name: "Nubank", type: "conta", icon: "bank", color: "roxo", initial: 0, initialDate: "2026-01-01", order: 0 };
@@ -203,4 +205,59 @@ Deno.test("o que veio da notificação do celular não duplica quando a fatura c
 Deno.test("OFX com três casas depois do ponto continua decimal", () => {
   const r = parseStatement("a.ofx", "<OFX><STMTTRN><DTPOSTED>20261101<TRNAMT>-1.500<FITID>x1<MEMO>Padaria</STMTTRN></OFX>");
   assertEquals(r.rows[0].amount, -150);
+});
+
+// ── Parcelas ──
+const card3 = (file: string, saved: Tx[]) => { // importa e devolve tudo que fica gravado
+  const r = toDrafts(cardFile(file), card, saved, ctx);
+  const now = finalizeImport(r.drafts.filter((d) => !d.duplicate).map((d) => d.tx), r.projections);
+  return [...saved.filter((t) => !now.some((x) => x.id === t.id)), ...now];
+};
+const byInvoice = (txs: Tx[]) => Object.fromEntries(buildInvoices(card, txs, "2026-03-20").filter((i) => i.items.length).map((i) => [i.month, i.purchases]));
+const parcelada = (group: string, date: string, source: Tx["source"], id: (n: number) => string): Tx[] => [1, 2, 3].map((n) => ({
+  id: id(n), date: addMonths(date, n - 1), amount: -10000, accountId: "card", kind: "despesa", categoryId: "roupa", name: "Tênis", description: `Tênis - Parcela ${n}/3`,
+  status: n === 1 ? "ok" : "previsto", source, createdAt: 0, installment: { group, n, total: 3 },
+}));
+
+Deno.test("parcelada lançada à mão (ou avisada pelo celular): cada fatura confirma a parcela dela, sem dobrar", () => {
+  const casos = [parcelada("g1", "2026-03-10", "manual", (n) => `man_g1_${n}`), parcelada("ntf_1", "2026-03-10", "notificacao", (n) => (n === 1 ? "ntf_1" : `ntf_1_p${n}`))];
+  for (const mao of casos) {
+    let txs = card3("2026-03-10,Loja - Parcela 1/3,100.00\n2026-03-11,Padaria,5.00\n", mao);
+    assertEquals(byInvoice(txs), { "2026-04": 10500, "2026-05": 10000, "2026-06": 10000 });
+    txs = card3("2026-04-10,Loja - Parcela 2/3,100.00\n2026-04-11,Padaria,5.00\n", txs);
+    txs = card3("2026-04-10,Loja - Parcela 2/3,100.00\n2026-04-11,Padaria,5.00\n", txs); // o mesmo arquivo de novo
+    assertEquals(byInvoice(txs), { "2026-04": 10500, "2026-05": 10500, "2026-06": 10000 });
+    const p2 = txs.find((t) => t.id === mao[1].id)!;
+    assertEquals([p2.status, p2.name, p2.categoryId], ["ok", "Tênis", "roupa"]);
+    // arquivo que repete em toda parcela a data da compra
+    txs = card3("2026-03-10,Loja - Parcela 3/3,100.00\n2026-05-11,Padaria,5.00\n", txs);
+    assertEquals(byInvoice(txs), { "2026-04": 10500, "2026-05": 10500, "2026-06": 10500 });
+  }
+});
+
+Deno.test("à mão com centavos divididos: 33,34 aqui e 33,33 no banco é a mesma parcela", () => {
+  const mao = parcelada("g1", "2026-03-10", "manual", (n) => `man_g1_${n}`).map((t, i) => ({ ...t, amount: i ? -3333 : -3334 }));
+  const r = toDrafts(cardFile("2026-03-10,Loja - Parcela 1/3,33.33\n"), card, mao, ctx);
+  assertEquals([r.drafts[0].duplicate, r.drafts[0].matchId, r.projections.length], [true, "man_g1_1", 0]);
+});
+
+Deno.test("duas compras parceladas iguais são duas: no mesmo dia e com meses de diferença", () => {
+  const dois = "2026-03-10,Ingresso - Parcela 1/3,50.00\n2026-03-10,Ingresso - Parcela 1/3,50.00\n";
+  let txs = card3(dois, []);
+  assertEquals(byInvoice(txs), { "2026-04": 10000, "2026-05": 10000, "2026-06": 10000 });
+  assertEquals(card3(dois, txs).length, 6); // importar de novo não repete
+  txs = card3("2026-04-10,Ingresso - Parcela 2/3,50.00\n2026-04-10,Ingresso - Parcela 2/3,50.00\n", txs);
+  assertEquals([txs.length, txs.filter((t) => t.status === "ok").length], [6, 4]);
+
+  // a 2ª compra começa quando a 1ª está na última parcela
+  txs = card3("2026-03-10,Curso - Parcela 1/3,50.00\n", []);
+  txs = card3("2026-04-10,Curso - Parcela 2/3,50.00\n", txs);
+  txs = card3("2026-05-10,Curso - Parcela 1/3,50.00\n2026-05-10,Curso - Parcela 3/3,50.00\n", txs);
+  assertEquals(byInvoice(txs), { "2026-04": 5000, "2026-05": 5000, "2026-06": 10000, "2026-07": 5000, "2026-08": 5000 });
+  txs = card3("2026-06-10,Curso - Parcela 2/3,50.00\n", txs);
+  assertEquals([txs.length, txs.filter((t) => t.status === "previsto").length], [6, 1]);
+
+  // as duas novas no mesmo arquivo, em parcelas diferentes
+  txs = card3("2026-03-10,Curso - Parcela 1/3,50.00\n2026-03-10,Curso - Parcela 2/3,50.00\n", []);
+  assertEquals(byInvoice(txs), { "2026-04": 10000, "2026-05": 10000, "2026-06": 5000 });
 });

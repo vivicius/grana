@@ -192,6 +192,7 @@ export function planPhone(d: PhoneData, today: string): { txs: Tx[]; removes: st
     if (r.status !== "lancar") continue;
     out.push(r.tx);
     txs = [...txs, r.tx];
+    if (r.more) { out.push(...r.more); txs = [...txs, ...r.more]; } // compra parcelada: as próximas ficam previstas
     if (r.peer) { // a outra ponta: fatura no cartão, ou o Pix que saiu do outro banco seu (que já estava lançado e muda)
       const id = r.peer.id;
       const i = out.findIndex((t) => t.id === id);

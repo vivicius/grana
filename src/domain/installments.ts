@@ -14,9 +14,12 @@ export function parseInstallment(desc: string): { base: string; n: number; total
   return { base: m[1].trim(), n, total };
 }
 
-/** Identidade da compra parcelada: mesma loja, mesmo nº de parcelas, mesmo valor da parcela. */
-export const installmentGroup = (base: string, total: number, amount: number) =>
-  hash(`${normalize(base)}|${total}|${Math.abs(amount)}`);
+/**
+ * Identidade da compra parcelada: mesma loja, mesmo nº de parcelas, mesmo valor da parcela.
+ * Duas compras iguais são numeradas (`which` = 2, 3...); a primeira fica com a identidade de sempre.
+ */
+export const installmentGroup = (base: string, total: number, amount: number, which = 1) =>
+  hash(`${normalize(base)}|${total}|${Math.abs(amount)}${which > 1 ? `|#${which}` : ""}`);
 
 export const installmentId = (group: string, n: number) => `inst_${group}_${n}`;
 

@@ -59,7 +59,8 @@ export function NotificationInbox() {
       if (r.status === "lancar") {
         s.upsert("txs", r.tx);
         txs.push(r.tx);
-        undo.push(() => s.removeIds("txs", [r.tx.id]));
+        undo.push(() => s.removeIds("txs", [r.tx, ...(r.more ?? [])].map((t) => t.id)));
+        for (const t of r.more ?? []) { s.upsert("txs", t); txs.push(t); } // compra parcelada: as próximas ficam previstas
         if (r.peer) { // a outra ponta: fatura no cartão, ou o Pix que saiu do outro banco seu (já estava lançado e muda)
           const peer = r.peer, at = txs.findIndex((t) => t.id === peer.id), was = at >= 0 ? txs[at] : null;
           s.upsert("txs", peer);

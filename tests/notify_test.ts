@@ -232,3 +232,24 @@ Deno.test("mesmo valor em 10 minutos: outra pessoa ou outra loja é outro lança
   assertEquals(run([compra("ntf_a", "TRANSPORTES*BUS", 1)], [mao("Busão")], [{ id: "r", pattern: "TRANSPORTES", amount: null, name: "Busão", categoryId: null }]), [[], []]);
   assertEquals(run([compra("ntf_a", "BAR EXEMPLO", 1)], [mao("Cerveja")]), [[], ["ntf_a"]]);
 });
+
+Deno.test("compra em 3x avisada pelo celular: entra a 1ª parcela e as outras ficam previstas", async () => {
+  const { planPhone } = await import("../robot/plan.ts");
+  const ctx = { accounts, rules, categories: cats, txs: [] as Tx[] };
+  const n = item("ntf_p", "Pagamento com NuPay aprovado", "R$ 100,00 em 3x no crédito sem juros com NuPay APROVADO em LOJA EXEMPLO.");
+  const p = planPhone({ ...ctx, inbox: [n, { ...n, id: "ntf_q", createdAt: at + 60_000 }], settings: null }, "2026-12-15");
+  assertEquals(p.txs.map((t) => [t.id, t.date, t.amount, t.status, t.installment?.n, t.name]), [
+    ["ntf_p", "2026-12-15", -3334, "ok", 1, "Loja Exemplo"], ["ntf_p_p2", "2027-01-15", -3333, "previsto", 2, "Loja Exemplo"], ["ntf_p_p3", "2027-02-15", -3333, "previsto", 3, "Loja Exemplo"]]);
+  assertEquals(p.removes, ["ntf_p", "ntf_q"]); // o aviso repetido não entra de novo
+  assertEquals(p.notes[0].title, "Lançado: Loja Exemplo 3× de R$ 33,34");
+  // outros jeitos de dizer
+  const read = (text: string) => { const r = parseNubank("Compra aprovada", text); return r && r !== "ignorar" ? r.installments ?? 1 : r; };
+  assertEquals(read("Compra de R$ 300,00 em 3x APROVADA em LOJA X para o cartão."), 3);
+  assertEquals(read("Compra de R$ 300,00 APROVADA em LOJA X para o cartão. Parcele em até 12x."), 1);
+  assertEquals(read("Compra de R$ 300,00 em 1x APROVADA em LOJA X."), 1);
+  // não dá para saber o valor de cada parcela: fica para revisar
+  for (const t of ["Compra em 3x de R$ 100,00 APROVADA em LOJA X.", "Compra de R$ 300,00 em 3x com juros APROVADA em LOJA X.", "Compra parcelada de R$ 300,00 APROVADA em LOJA X."]) assertEquals(read(t), null, t);
+  // já lançada à mão à vista na mesma hora: pergunta
+  const mao: Tx = { id: "m1", date: "2026-12-15", amount: -10000, accountId: "cartao", kind: "despesa", categoryId: null, description: "Loja Exemplo", name: "Loja Exemplo", status: "ok", source: "manual", createdAt: at };
+  assertEquals(notificationTx(n, { ...ctx, txs: [mao] }).status, "revisar");
+});

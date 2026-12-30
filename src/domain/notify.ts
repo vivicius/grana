@@ -4,15 +4,15 @@ import { accountForBank, bankOf } from "./banks.ts";
 import { billForCharge } from "./bills.ts";
 import { boletoNotice, boletoPaid, placeBoleto } from "./boletos.ts";
 import { cleanName } from "./importer.ts";
-import { today } from "./dates.ts";
+import { addMonths, today } from "./dates.ts";
 import { categoryForName } from "./memory.ts";
-import { brl, parseBRL } from "./money.ts";
+import { brl, parseBRL, splitCents } from "./money.ts";
 import { guessBill, loose } from "./payees.ts";
 import { matchRule } from "./rules.ts";
 import { normalize } from "./text.ts";
 import type { Account, Bill, BillInstance, Category, InboxItem, Rule, Tx } from "./types.ts";
 
-export interface NotifParse { kind: "despesa" | "receita"; on: "cartao" | "conta"; amount: number; party: string }
+export interface NotifParse { kind: "despesa" | "receita"; on: "cartao" | "conta"; amount: number; party: string; installments?: number } // installments: "em 3x" (amount é o total)
 
 const MONEY = /R\$\s*(\d{1,3}(?:\.\d{3})+,\d{2}|\d+,\d{2})/;
 // mexe em dinheiro, mas não é um gasto/entrada: não lança
@@ -25,6 +25,25 @@ const ASSET = /CRIPTO|BITCOIN|\bBTC\b|ETHEREUM|\bETH\b|SOLANA|\bUSDC\b|\bXRP\b|L
 const MOVE = /SUBIU|SUBIRAM|SUBINDO|CAIU|CAIRAM|CAINDO|VALORIZ|DESVALORIZ|\bALTA\b|\bQUEDA\b|COTAD|COTAC|ATINGIU|CHEGOU A|VARIA|VALENDO|\bVALE\b|\d\s?%|ALERTA/;
 const ACTION = /\bCOMPRAS?\b|COMPROU|COMPRAD|\bVENDAS?\b|VENDEU|VENDID|APLIC|RESGAT|INVESTIU|\bPIX\b|TRANSFER|RECEB|PAGAMENTO|PAGOU|DEBITAD|CONCLUID|REALIZAD|EFETUAD/;
 const END =/\s*(?:[.!;]|,|\s(?:PARA O CARTAO|NO CARTAO|COM O CARTAO|COM SEU CARTAO|NO CREDITO|NO DEBITO|VIA|FOI|ESTA|ESTÁ|EM\s+\d)\b|$)/;
+
+/**
+ * Compra parcelada: "R$ 300,00 em 3x" -> 3. null = à vista; "duvida" = fala de parcelas de um jeito que não dá para
+ * saber o valor de cada uma ("3x de R$ 100,00", com juros): fica para revisar.
+ */
+function timesOf(n: string, pos: number): number | "duvida" | null {
+  const t = n.replace(/\bEM ATE \d{1,2} ?(?:X\b|VEZES|PARCELAS)/g, " "); // "parcele em até 12x" é propaganda
+  const many = [...t.matchAll(/\bEM (\d{1,2}) ?X\b|\b(\d{1,2}) ?X (?:DE|SEM|COM|NO)\b|\b(\d{1,2}) (?:VEZES|PARCELAS)\b/g)].some((m) => Number(m[1] ?? m[2] ?? m[3]) > 1);
+  if (!many && !/PARCELAD/.test(t)) return null;
+  const k = Number(/^ EM (\d{1,2}) ?(?:X\b|VEZES|PARCELAS)/.exec(n.slice(pos))?.[1] ?? 0);
+  return k > 1 && k <= 24 && !/COM JUROS|ACRESCIMO/.test(n) ? k : k === 1 && !many ? null : "duvida";
+}
+
+/** Põe as parcelas na compra lida. null = fica para revisar. */
+function withTimes(p: NotifParse, n: string, pos: number): NotifParse | null {
+  const k = timesOf(n, pos);
+  if (k === null) return p;
+  return k === "duvida" || p.on !== "cartao" ? null : { ...p, installments: k };
+}
 
 function after(n: string, from: number, word: RegExp): string {
   const m = word.exec(n.slice(from));
@@ -47,10 +66,10 @@ export function parseNubank(title: string, text: string): NotifParse | "ignorar"
   const pos = m.index + m[0].length;
   const pix = /\bPIX\b|TRANSFER/.test(n);
   if (pix && /RECEB/.test(n)) return { kind: "receita", on: "conta", amount, party: after(n, pos, /\bDE\s+/) };
-  if (/PIX NO CREDITO|PIX (NO|COM O) CARTAO/.test(n)) return { kind: "despesa", on: "cartao", amount, party: after(n, pos, /\bPARA\s+/) };
+  if (/PIX NO CREDITO|PIX (NO|COM O) CARTAO/.test(n)) return withTimes({ kind: "despesa", on: "cartao", amount, party: after(n, pos, /\bPARA\s+/) }, n, pos);
   if (pix && /ENVI|REALIZ|FEZ|PAGOU|PAGAMENTO/.test(n)) return { kind: "despesa", on: "conta", amount, party: after(n, pos, /\bPARA\s+/) };
   if (/COMPRA|APROVAD|NUPAY/.test(n)) {
-    return { kind: "despesa", on: /DEBITO/.test(n) ? "conta" : "cartao", amount, party: after(n, pos, /\b(?:APROVAD[AO]\s+)?(?:EM|NO ESTABELECIMENTO|NA LOJA)\s+(?!\d+\s*X\b)/) }; // "em 1x" é parcela, não a loja
+    return withTimes({ kind: "despesa", on: /DEBITO/.test(n) ? "conta" : "cartao", amount, party: after(n, pos, /\b(?:APROVAD[AO]\s+)?(?:EM|NO ESTABELECIMENTO|NA LOJA)\s+(?!\d+\s*(?:X\b|VEZES|PARCELAS))/) }, n, pos); // "em 1x" é parcela, não a loja
   }
   return null;
 }
@@ -100,7 +119,7 @@ export function parseBank(title: string, text: string): NotifParse | "ignorar" |
   }
   if (/\bSAQUE\b/.test(n)) return { kind: "despesa", on: "conta", amount, party: "SAQUE" };
   if (/COMPRA|TRANSACAO/.test(n)) {
-    return { kind: "despesa", on: /DEBITO/.test(n) && !/CREDITO/.test(n) ? "conta" : "cartao", amount, party: buyer(n, m.index, pos) };
+    return withTimes({ kind: "despesa", on: /DEBITO/.test(n) && !/CREDITO/.test(n) ? "conta" : "cartao", amount, party: buyer(n, m.index, pos) }, n, pos);
   }
   if (/DEBITO AUTOMATICO|DEBITAD|PAGAMENTO (REALIZAD|EFETUAD|CONFIRMAD|CONCLUID|APROVAD)|VOCE PAGOU|TARIFA/.test(n)) {
     return { kind: "despesa", on: "conta", amount, party: person(/\b(?:PARA|DE|A|EM)\s+(?!R\$|\d)/, /(?:DEBITO AUTOMATICO|PAGAMENTO(?: [A-Z]+ID[OA]| [A-Z]+AD[OA])?)\s*(?:DE|PARA|:|-)\s+(?!R\$)([^.,;]+)/) };
@@ -117,7 +136,7 @@ export const bankOfItem = (it: Pick<InboxItem, "app" | "title">): string | null 
 /** Rascunho de lançamento para uma notificação que ficou para revisar (abre a tela de lançar já preenchida).
  *  Categoria: a da regra, ou a do mesmo nome da última vez, e na falta delas Alimentação (gasto). */
 export function notificationPreset(item: InboxItem, ctx: NotifCtx): {
-  kind: "despesa" | "receita"; amount: number | null; accountId?: string; name: string; date: string; categoryId: string | null;
+  kind: "despesa" | "receita"; amount: number | null; accountId?: string; name: string; date: string; categoryId: string | null; installments?: number;
 } {
   const n = normalize(`${item.title ?? ""}. ${item.text ?? ""}`);
   const bank = bankOfItem(item);
@@ -134,12 +153,12 @@ export function notificationPreset(item: InboxItem, ctx: NotifCtx): {
   const food = ctx.categories.find((c) => c.kind === "despesa" && (c.id === "alimentacao" || normalize(c.name).startsWith("ALIMENT")))?.id ?? null;
   const categoryId = usable(rule?.categoryId) ?? (name ? categoryForName(name, ctx.txs, ctx.categories, kind) : null) ?? (kind === "despesa" ? food : null);
   const when = item.createdAt < 1e12 ? item.createdAt * 1000 : item.createdAt;
-  return { kind, amount: amount && amount > 0 ? amount : null, accountId, name, date: today(new Date(when || Date.now())), categoryId };
+  return { kind, amount: amount && amount > 0 ? amount : null, accountId, name, date: today(new Date(when || Date.now())), categoryId, ...(p && p !== "ignorar" && p.installments ? { installments: p.installments } : {}) };
 }
 
 /** Texto do aviso "lançado" (o celular avisa sem som). */
 export function launchNote(tx: Tx, accName: string, catName: string | null, billPaid = false): { title: string; body: string } {
-  const v = brl(Math.abs(tx.amount));
+  const v = `${tx.installment ? `${tx.installment.total}× de ` : ""}${brl(Math.abs(tx.amount))}`;
   return {
     title: tx.kind === "receita" ? `Entrou: ${tx.name} ${v}` : `Lançado: ${tx.name} ${v}`,
     body: tx.kind === "transferencia" ? `Saiu de ${accName} para a fatura do cartão`
@@ -156,7 +175,7 @@ export function boletoNote(inst: BillInstance, name: string): { title: string; b
 /** Contas fixas são opcionais: com elas, a cobrança de uma conta paga a conta em vez de virar outro gasto. */
 export interface NotifCtx { accounts: Account[]; rules: Rule[]; categories: Category[]; txs: Tx[]; bills?: Bill[]; billInstances?: BillInstance[] }
 export type NotifResult =
-  | { status: "lancar"; tx: Tx; parsed?: NotifParse; billPaid?: BillInstance; peer?: Tx } // billPaid: a conta do mês, já marcada como paga (gravar junto); peer: a outra ponta (pagamento da fatura)
+  | { status: "lancar"; tx: Tx; parsed?: NotifParse; billPaid?: BillInstance; peer?: Tx; more?: Tx[] } // more: as próximas parcelas, previstas; billPaid: a conta do mês, já marcada como paga (gravar junto); peer: a outra ponta (pagamento da fatura)
   | { status: "boleto"; inst: BillInstance; name: string; repeated: boolean; tx?: undefined; parsed?: undefined; billPaid?: undefined; peer?: undefined } // conta a pagar: preenche a do mês, sem gasto
   | { status: "repetida" | "revisar" | "ignorar"; tx?: undefined; parsed?: NotifParse; billPaid?: undefined; peer?: undefined };
 
@@ -260,13 +279,18 @@ export function notificationTx(item: InboxItem, ctx: NotifCtx): NotifResult {
   const acc = accountForBank(ctx.accounts, p.on, bank);
   if (!acc) return { status: "revisar", parsed: p }; // não sei de qual conta é: você escolhe
   const id = item.id.startsWith("ntf_") ? item.id : `ntf_${item.id}`;
-  const amount = p.kind === "despesa" ? -p.amount : p.amount;
+  const full = p.kind === "despesa" ? -p.amount : p.amount;
+  const parts = splitCents(full, p.installments ?? 1); // parcelada: hoje entra só a 1ª parcela
+  const amount = parts[0];
   const when = item.createdAt < 1e12 ? item.createdAt * 1000 : item.createdAt;
   if (ctx.txs.some((t) => t.id === id)) return { status: "repetida", parsed: p };
   const rule = matchRule(ctx.rules, p.party, amount);
-  const twins = ctx.txs.filter((t) => t.accountId === acc.id && t.amount === amount && t.status === "ok"
+  const twins = ctx.txs.filter((t) => t.accountId === acc.id && (t.amount === amount || t.amount === full) && t.status === "ok"
     && ["notificacao", "manual", "atalho"].includes(t.source) && Math.abs(t.createdAt - when) <= WINDOW)
-    .map((t) => sameCharge(t, p.party, rule?.name, bank));
+    .map((t) => { // compra parcelada que já está lançada à vista (ou o contrário): você decide
+      const same = sameCharge(t, p.party, rule?.name, bank);
+      return same === "sim" && (t.installment?.total ?? 1) !== parts.length ? "talvez" : same;
+    });
   if (twins.includes("sim")) return { status: "repetida", parsed: p };
   if (twins.includes("talvez")) return { status: "revisar", parsed: p }; // pode ser outra: você decide, em vez de sumir
   const date = today(new Date(when));
@@ -281,7 +305,7 @@ export function notificationTx(item: InboxItem, ctx: NotifCtx): NotifResult {
     };
   }
   // é a cobrança de uma conta fixa? já paga na lista = a mesma coisa (não lança); ainda aberta = este é o pagamento dela
-  const hit = p.kind === "despesa" && ctx.bills?.length
+  const hit = p.kind === "despesa" && parts.length === 1 && ctx.bills?.length
     ? billForCharge({ amount: p.amount, date, accType: acc.type, text: `${item.title ?? ""} ${item.text ?? ""}` }, ctx.bills, ctx.billInstances ?? [], ctx.accounts)
     : null;
   if (hit?.inst.paid) return { status: "repetida", parsed: p };
@@ -294,6 +318,15 @@ export function notificationTx(item: InboxItem, ctx: NotifCtx): NotifResult {
     name, description, status: "ok", source: "notificacao", createdAt: when,
     ...(hit ? { billInstanceId: hit.inst.id } : {}),
   };
+  if (parts.length > 1) {
+    const total = parts.length;
+    tx.installment = { group: id, n: 1, total };
+    const more = parts.slice(1).map((cents, i): Tx => ({
+      ...tx, id: `${id}_p${i + 2}`, date: addMonths(date, i + 1), amount: cents, status: "previsto",
+      description: `${name} - Parcela ${i + 2}/${total}`, installment: { group: id, n: i + 2, total },
+    }));
+    return { status: "lancar", tx, parsed: p, more };
+  }
   if (hit) return { status: "lancar", tx, parsed: p, billPaid: { ...hit.inst, paid: true, txId: id, autoDebitFailed: false } };
   return { status: "lancar", tx, parsed: p };
 }

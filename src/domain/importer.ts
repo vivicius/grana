@@ -1,7 +1,7 @@
 // Leitura de extratos do Nubank (CSV da conta, CSV da fatura, OFX) e montagem da lista de revisão.
 import { invoiceOf, itemInvoiceMonth } from "./card.ts";
 import { inStartingValue } from "./start.ts";
-import { daysBetween } from "./dates.ts";
+import { addMonths, daysBetween, shiftMonth } from "./dates.ts";
 import { installmentGroup, installmentId, parseInstallment, projectInstallments } from "./installments.ts";
 import { parseBRL } from "./money.ts";
 import { matchRule } from "./rules.ts";
@@ -198,6 +198,31 @@ export function toDrafts(rows: ParsedRow[], acc: Account, existing: Tx[], ctx: I
     ? existing.filter((t) => t.accountId === acc.id && t.status === "ok" && t.id.startsWith(ownPrefix) && !fileIds.has(t.id))
     : [];
 
+  // Parcelas: qual delas é a linha do arquivo? Pode haver duas compras iguais (mesma loja, valor e nº de parcelas).
+  const monthOfInvoice = (t: Tx) => itemInvoiceMonth(t, cd, dd);
+  /** Mesma parcela: mesma fatura, ou data vizinha (alguns arquivos repetem em toda parcela a data da compra). */
+  const sameParcel = (c: Tx, tx: Tx) => monthOfInvoice(c) === monthOfInvoice(tx) || Math.abs(daysBetween(c.date, tx.date)) <= 3
+    || Math.abs(daysBetween(addMonths(c.date, 1 - c.installment!.n), tx.date)) <= 3;
+  const startOf = (t: Tx) => shiftMonth(monthOfInvoice(t), 1 - t.installment!.n); // fatura da 1ª parcela
+  const parcels = existing.filter((t) => t.accountId === acc.id && t.installment);
+  const groups = new Map<string, Tx[]>();
+  const join = (t: Tx) => groups.set(t.installment!.group, [...(groups.get(t.installment!.group) ?? []), t]);
+  parcels.forEach(join);
+  const usedParcels = new Set<string>(); // ids já dados a uma linha deste arquivo
+
+  /** Parcela lançada à mão ou avisada pelo celular: mesmo número, mesmo valor (fora os centavos da divisão). */
+  function ownParcel(tx: Tx): Tx | null {
+    const { n, total } = tx.installment!;
+    let best: Tx | null = null;
+    const score = (c: Tx) => Math.abs(c.amount - tx.amount) * 100 + Math.abs(daysBetween(c.date, tx.date));
+    for (const c of parcels) {
+      if (c.id.startsWith("inst_") || used.has(c.id) || c.installment!.n !== n || c.installment!.total !== total) continue;
+      if (Math.sign(c.amount) !== Math.sign(tx.amount) || Math.abs(c.amount - tx.amount) > total || !sameParcel(c, tx)) continue;
+      if (!best || score(c) < score(best)) best = c;
+    }
+    return best;
+  }
+
   const drafts: Draft[] = rows.map((r): Draft => {
     const d = draftOf(r);
     return inStartingValue(acc, d.tx) ? { ...d, beforeStart: true } : d;
@@ -206,25 +231,60 @@ export function toDrafts(rows: ParsedRow[], acc: Account, existing: Tx[], ctx: I
     const inst = parseInstallment(r.description);
     const { kind, peerAccountId } = guessKind(r.description, r.amount, acc, ctx.accounts);
     const rule = kind === "transferencia" ? null : matchRule(ctx.rules, r.description, r.amount);
-    const group = inst ? installmentGroup(inst.base, inst.total, r.amount) : null;
-    const id = inst ? installmentId(group!, inst.n) : importId(acc.id, r.externalId);
+    const id = importId(acc.id, r.externalId);
     const tx: Tx = {
       id, date: r.date, amount: r.amount, accountId: acc.id, kind,
       categoryId: rule?.categoryId ?? null, description: r.description,
       name: rule?.name || cleanName(inst?.base ?? r.description),
       status: "ok", source: "importacao", createdAt: ctx.now,
-      ...(inst ? { installment: { group: group!, n: inst.n, total: inst.total } } : {}),
+      ...(inst ? { installment: { group: "", n: inst.n, total: inst.total } } : {}), // a compra é escolhida logo abaixo
       ...(kind === "transferencia" ? { transferId: id, ...(peerAccountId ? { peerAccountId } : {}) } : {}),
     };
     if (inst && fileInvoice && invoiceOf(r.date, cd, dd).month < fileInvoice) tx.invoiceMonth = fileInvoice;
 
-    const prev = byId.get(id);
-    if (prev?.status === "previsto") {
-      tx.categoryId ??= prev.categoryId;
-      if (!rule) tx.name = prev.name;
-      return { tx, suggested: !!rule || !!prev.categoryId, duplicate: false, confirmsForecast: true };
+    /** A linha é esta parcela, que já existe: troca a prevista pela de verdade, ou marca como repetida. */
+    const settle = (prev: Tx): Draft => {
+      if (prev.status !== "previsto") return { tx, suggested: !!rule, duplicate: true };
+      // nome e categoria: os da última parcela confirmada (é nela que você corrige), senão os da prevista
+      const from = parcels.filter((t) => t.installment!.group === prev.installment?.group && t.status === "ok").sort((a, b) => b.date.localeCompare(a.date))[0] ?? prev;
+      tx.categoryId ??= from.categoryId;
+      if (!rule) tx.name = from.name;
+      if (prev.note) tx.note = prev.note;
+      return { tx, suggested: !!rule || !!tx.categoryId, duplicate: false, confirmsForecast: true };
+    };
+
+    let fresh: (() => void) | null = null; // compra parcelada que ainda não existe: ganha identidade própria
+    if (inst) {
+      const options = Array.from({ length: 30 }, (_, i) => {
+        const group = installmentGroup(inst.base, inst.total, r.amount, i + 1);
+        const id = installmentId(group, inst.n);
+        return { group, id, prev: byId.get(id) };
+      }).filter((o) => !usedParcels.has(o.id));
+      const take = (o: { group: string; id: string }) => {
+        tx.id = o.id;
+        tx.installment = { ...tx.installment!, group: o.group };
+        usedParcels.add(o.id);
+      };
+      const hit = options.find((o) => o.prev && sameParcel(o.prev, tx));
+      if (hit) { take(hit); return settle(hit.prev!); }
+      const own = ownParcel(tx);
+      if (own) {
+        used.add(own.id);
+        if (own.status !== "previsto") { take(options.find((o) => !o.prev) ?? options[0]); return { tx, suggested: !!rule, duplicate: true, matchId: own.id }; }
+        take({ id: own.id, group: own.installment!.group });
+        return settle(own);
+      }
+      const waiting = options.find((o) => o.prev?.status === "previsto"); // o banco mudou o mês, mas é a parcela esperada
+      if (waiting) { take(waiting); return settle(waiting.prev!); }
+      fresh = () => {
+        // a mesma compra tem a 1ª parcela na mesma fatura; se não bate, é outra compra igual
+        take(options.find((o) => !o.prev && (groups.get(o.group) ?? []).every((t) => startOf(t) === startOf(tx))) ?? options[options.length - 1]);
+        join(tx);
+      };
+    } else {
+      const prev = byId.get(id);
+      if (prev) return settle(prev);
     }
-    if (prev) return { tx, suggested: !!rule, duplicate: true };
 
     // Lançado à mão: até 3 dias de diferença. Lançado no começo (fatura em aberto quando o app começou):
     // todos têm a data do começo, então vale qualquer compra de até 40 dias antes.
@@ -239,8 +299,10 @@ export function toDrafts(rows: ParsedRow[], acc: Account, existing: Tx[], ctx: I
     let best: Tx | null = null;
     for (const c of candidates) {
       if (used.has(c.id) || c.amount !== r.amount || !fits(c)) continue;
+      if (inst && c.installment && (c.installment.n !== inst.n || c.installment.total !== inst.total)) continue;
       if (!best || Math.abs(daysBetween(c.date, r.date)) < Math.abs(daysBetween(best.date, r.date))) best = c;
     }
+    fresh?.();
     if (best) {
       used.add(best.id);
       return { tx, suggested: !!rule, duplicate: true, matchId: best.id };
@@ -263,13 +325,14 @@ export function toDrafts(rows: ParsedRow[], acc: Account, existing: Tx[], ctx: I
     return { tx, suggested: !!rule, duplicate: false };
   }
 
-  const taken = new Set([...byId.keys(), ...drafts.map((d) => d.tx.id)]);
+  const spot = (t: Tx) => (t.installment ? [`${t.installment.group}|${t.installment.n}`] : []); // a lançada à mão tem outro id
+  const taken = new Set([...existing, ...drafts.map((d) => d.tx)].flatMap((t) => [t.id, ...spot(t)]));
   const projections: Tx[] = [];
   for (const d of drafts) {
     const i = d.tx.installment;
     if (!i || d.duplicate || i.n >= i.total) continue;
     for (const p of projectInstallments(d.tx, i.total, i.n + 1)) {
-      if (taken.has(p.id)) continue;
+      if (taken.has(p.id) || spot(p).some((k) => taken.has(k))) continue;
       taken.add(p.id);
       projections.push(p);
     }

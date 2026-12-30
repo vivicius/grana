@@ -23,6 +23,7 @@ export interface TxPreset {
   amount?: number | null;
   source?: Tx["source"];
   date?: string;
+  installments?: number;
   inboxId?: string; // veio de uma notificação para revisar: sai da caixa quando salvar
 }
 
@@ -64,7 +65,7 @@ export default function TxSheet({ tx, preset, onClose }: { tx?: Tx; preset?: TxP
   const [other, setOther] = useState(() => wayOf(acc) === "outra"); // abriu "Outra conta"
   const [to, setTo] = useState((inSide ? tx?.accountId : tx?.peerAccountId) ?? preset?.toAccountId ?? usable.find((a) => a.id !== (preset?.accountId ?? conta))?.id ?? "");
   const [date, setDate] = useState(tx?.date ?? preset?.date ?? s.today);
-  const [parcelas, setParcelas] = useState(1);
+  const [parcelas, setParcelas] = useState(preset?.installments ?? 1);
   const [note, setNote] = useState(tx?.note ?? "");
   const [remember, setRemember] = useState(false);
   const [more, setMore] = useState(!!tx?.note);
