@@ -7,7 +7,7 @@ import { cleanName } from "./importer.ts";
 import { today } from "./dates.ts";
 import { categoryForName } from "./memory.ts";
 import { brl, parseBRL } from "./money.ts";
-import { guessBill } from "./payees.ts";
+import { guessBill, loose } from "./payees.ts";
 import { matchRule } from "./rules.ts";
 import { normalize } from "./text.ts";
 import type { Account, Bill, BillInstance, Category, InboxItem, Rule, Tx } from "./types.ts";
@@ -160,7 +160,7 @@ export type NotifResult =
   | { status: "boleto"; inst: BillInstance; name: string; repeated: boolean; tx?: undefined; parsed?: undefined; billPaid?: undefined; peer?: undefined } // conta a pagar: preenche a do mês, sem gasto
   | { status: "repetida" | "revisar" | "ignorar"; tx?: undefined; parsed?: NotifParse; billPaid?: undefined; peer?: undefined };
 
-const WINDOW = 10 * 60_000; // 10 min: a mesma compra avisada de novo, ou lançada à mão na hora
+const WINDOW = 10 * 60_000; // 10 min: a mesma compra avisada de novo, ou lançada à mão na hora (se o nome também for o mesmo)
 
 // "Recebemos seu pagamento no valor de R$ 450,00" = você pagou a fatura: sai da conta, entra no cartão
 const INVOICE_PAID = /RECEBEMOS (O )?SEU PAGAMENTO|PAGAMENTO (DA FATURA |DE FATURA )?(FOI )?(RECEBIDO|CONFIRMADO|REALIZADO|EFETUADO)|FATURA (FOI )?PAGA\b/;
@@ -216,6 +216,29 @@ function ownTransfer(p: NotifParse, acc: Account, when: number, ctx: NotifCtx): 
   }) ?? null;
 }
 
+type Same = "sim" | "nao" | "talvez";
+
+/**
+ * Este lançamento, de mesmo valor e na mesma hora, é a mesma coisa que o aviso? Só "sim" quando o nome é o mesmo.
+ * Dois avisos com nomes diferentes são duas compras; no resto (nome parecido, sem nome, lançado à mão com outro nome), "talvez".
+ */
+function sameCharge(t: Tx, party: string, ruleName: string | undefined, bank: string | null): Same {
+  if (t.source === "notificacao" && party) {
+    const i = t.description.indexOf(" · ");
+    const was = i >= 0 ? parseNotice(t.description.slice(0, i), t.description.slice(i + 3), bank) : null;
+    const theirs = was && was !== "ignorar" ? loose(was.party) : "";
+    if (theirs) {
+      const mine = loose(party);
+      if (mine === theirs) return "sim";
+      const bare = (s: string) => s.replace(/\d+/g, " ").replace(/\s+/g, " ").trim();
+      const [a, b] = [bare(mine), bare(theirs)];
+      return !a || !b || `${a} `.startsWith(`${b} `) || `${b} `.startsWith(`${a} `) ? "talvez" : "nao"; // nome cortado, filial
+    }
+  }
+  const names = [party, party && cleanName(party), ruleName].filter((x): x is string => !!x).map(loose);
+  return names.includes(loose(t.name)) ? "sim" : "talvez";
+}
+
 export function notificationTx(item: InboxItem, ctx: NotifCtx): NotifResult {
   const bank = bankOfItem(item);
   const paid = invoicePayment(item.title ?? "", item.text ?? "");
@@ -239,9 +262,13 @@ export function notificationTx(item: InboxItem, ctx: NotifCtx): NotifResult {
   const id = item.id.startsWith("ntf_") ? item.id : `ntf_${item.id}`;
   const amount = p.kind === "despesa" ? -p.amount : p.amount;
   const when = item.createdAt < 1e12 ? item.createdAt * 1000 : item.createdAt;
-  const twin = ctx.txs.find((t) => t.id === id || (t.accountId === acc.id && t.amount === amount && t.status === "ok"
-    && ["notificacao", "manual", "atalho"].includes(t.source) && Math.abs(t.createdAt - when) <= WINDOW));
-  if (twin) return { status: "repetida", parsed: p };
+  if (ctx.txs.some((t) => t.id === id)) return { status: "repetida", parsed: p };
+  const rule = matchRule(ctx.rules, p.party, amount);
+  const twins = ctx.txs.filter((t) => t.accountId === acc.id && t.amount === amount && t.status === "ok"
+    && ["notificacao", "manual", "atalho"].includes(t.source) && Math.abs(t.createdAt - when) <= WINDOW)
+    .map((t) => sameCharge(t, p.party, rule?.name, bank));
+  if (twins.includes("sim")) return { status: "repetida", parsed: p };
+  if (twins.includes("talvez")) return { status: "revisar", parsed: p }; // pode ser outra: você decide, em vez de sumir
   const date = today(new Date(when));
   const own = ownTransfer(p, acc, when, ctx);
   if (own) {
@@ -258,7 +285,6 @@ export function notificationTx(item: InboxItem, ctx: NotifCtx): NotifResult {
     ? billForCharge({ amount: p.amount, date, accType: acc.type, text: `${item.title ?? ""} ${item.text ?? ""}` }, ctx.bills, ctx.billInstances ?? [], ctx.accounts)
     : null;
   if (hit?.inst.paid) return { status: "repetida", parsed: p };
-  const rule = matchRule(ctx.rules, p.party, amount);
   const fallback = p.kind === "receita" ? "Pix recebido" : p.on === "conta" ? "Pix enviado" : "Compra no cartão";
   const name = hit?.name || rule?.name || (p.party ? cleanName(p.party) : fallback);
   const description = `${item.title ?? ""} · ${item.text ?? ""}`.trim();

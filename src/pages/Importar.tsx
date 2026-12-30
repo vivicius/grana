@@ -66,7 +66,7 @@ export default function Importar() {
       {doCelular.length > 0 && (
         <section className="card">
           <div className="card-head"><h2><Icon name="Bell" /> Do celular: para revisar</h2></div>
-          <p className="muted small" style={{ marginTop: 0 }}>Avisos dos bancos que mexem em dinheiro mas que eu não lanço sozinho (fatura, caixinha, investimento, estorno) ou não entendi.</p>
+          <p className="muted small" style={{ marginTop: 0 }}>Avisos dos bancos que mexem em dinheiro mas que eu não lanço sozinho (fatura, caixinha, investimento, estorno), que têm o mesmo valor de outro de agora há pouco ou que não entendi.</p>
           <ul className="list">
             {doCelular.map((x) => {
               return (

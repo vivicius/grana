@@ -208,3 +208,27 @@ Deno.test("pagamento da fatura: sai da conta e entra no cartão (uma vez só)", 
   // outro pagamento qualquer (sem "fatura") não é a fatura
   assertEquals(notificationTx(item("ntf_f3", "Pix", "Pagamento de R$ 30,00 realizado via Pix para FULANO."), ctx).tx?.kind, "despesa");
 });
+
+Deno.test("mesmo valor em 10 minutos: outra pessoa ou outra loja é outro lançamento; na dúvida fica para revisar", async () => {
+  const { planPhone } = await import("../robot/plan.ts");
+  const run = (inbox: InboxItem[], txs: Tx[] = [], r: Rule[] = []) => {
+    const p = planPhone({ accounts, txs, rules: r, categories: cats, inbox, settings: null }, "2026-12-15");
+    return [p.txs.map((t) => t.id), inbox.filter((i) => !p.removes.includes(i.id)).map((i) => i.id)]; // lançados, para revisar
+  };
+  const min = 60_000;
+  const pix = (id: string, de: string, m: number) => item(id, "Transferência recebida", `Você recebeu uma transferência de R$ 40,00 de ${de}.`, at + m * min);
+  assertEquals(run([pix("ntf_a", "FULANA DE TAL", 0), pix("ntf_b", "CICLANO DA SILVA", 3), pix("ntf_c", "BELTRANA SOUZA", 6)]), [["ntf_a", "ntf_b", "ntf_c"], []]);
+  assertEquals(run([pix("ntf_a", "FULANA DE TAL", 0), pix("ntf_b", "Fulana de Tal", 3)]), [["ntf_a"], []]); // avisou de novo
+  assertEquals(run([pix("ntf_a", "FULANA DE TAL", 0), pix("ntf_b", "FULANA DE TAL SOUZA", 3)]), [["ntf_a"], ["ntf_b"]]); // nome cortado?
+
+  const compra = (id: string, loja: string, m: number) => item(id, "Compra aprovada", `Compra de R$ 10,00 APROVADA em ${loja} para o cartão.`, at + m * min);
+  assertEquals(run([compra("ntf_a", "BAR EXEMPLO", 0), compra("ntf_b", "UBER *TRIP", 5)]), [["ntf_a", "ntf_b"], []]);
+  assertEquals(run([compra("ntf_a", "UBER *EATS", 0), compra("ntf_b", "UBER *TRIP", 5)]), [["ntf_a", "ntf_b"], []]);
+  assertEquals(run([compra("ntf_a", "LOJA 0042", 0), compra("ntf_b", "LOJA 0107", 5)]), [["ntf_a"], ["ntf_b"]]);
+
+  // lançado à mão na hora: mesmo nome (ou o nome da regra) some; outro nome fica para revisar
+  const mao = (name: string): Tx => ({ id: "m1", date: "2026-12-15", amount: -1000, accountId: "cartao", kind: "despesa", categoryId: null, description: name, name, status: "ok", source: "atalho", createdAt: at });
+  assertEquals(run([compra("ntf_a", "BAR EXEMPLO", 1)], [mao("Bar Exemplo")]), [[], []]);
+  assertEquals(run([compra("ntf_a", "TRANSPORTES*BUS", 1)], [mao("Busão")], [{ id: "r", pattern: "TRANSPORTES", amount: null, name: "Busão", categoryId: null }]), [[], []]);
+  assertEquals(run([compra("ntf_a", "BAR EXEMPLO", 1)], [mao("Cerveja")]), [[], ["ntf_a"]]);
+});
