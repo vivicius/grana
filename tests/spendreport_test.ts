@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { monthSummary } from "../src/domain/balances.ts";
 import { fit, latin, spendPdf, textWidth } from "../src/domain/pdf.ts";
 import { periodLabel, reportFile, spendAccounts, spendMonths, spendReport, spendText } from "../src/domain/spendreport.ts";
 import type { Tx } from "../src/domain/types.ts";
@@ -19,38 +18,39 @@ const TXS: Tx[] = [
   tx("Fone", { accountId: "cartao", amount: -10000, date: "2027-01-20", status: "previsto", categoryId: "seed_cat_lazer", installment: { group: "g", n: 2, total: 3 } }),
 ];
 const base = { txs: TXS, accounts: ACCOUNTS, categories: CATEGORIES };
-const dez = spendReport({ ...base, accountIds: [], from: "2026-12", to: "2026-12" });
-const jan = spendReport({ ...base, accountIds: ["cartao"], from: "2027-01", to: "2027-01" });
+const dez = spendReport({ ...base, accountIds: ["conta"], from: "2026-12", to: "2026-12" });
+const card = spendReport({ ...base, accountIds: ["cartao"], from: "2026-12", to: "2026-12" });
 
-Deno.test("exportar: bate com o Saiu do mês, estorno desconta, transferência e entrada ficam fora", () => {
-  assert.equal(dez.total, monthSummary("2026-12", ACCOUNTS, TXS).expense);
+Deno.test("exportar: soma o mês, estorno desconta, transferência e entrada ficam fora", () => {
   assert.equal(dez.total, 14200);
   assert.deepEqual(dez.groups.map((g) => [g.name, g.amount, g.items.length]), [["Mercado", 13000, 2], ["Sem categoria", 1200, 1]]);
 });
 
-Deno.test("exportar: cartão conta no mês da fatura, e só entra a conta escolhida", () => {
-  assert.equal(jan.total, 11800);
-  assert.ok(jan.hasCard);
-  assert.deepEqual(jan.accounts, ["Cartão"]);
+Deno.test("exportar: cartão conta no mês da compra (não no da fatura), e só entra a conta escolhida", () => {
+  assert.equal(card.total, 11800); // comprado em 14/12, fatura de janeiro
+  assert.equal(spendReport({ ...base, accountIds: ["cartao"], from: "2027-01", to: "2027-01" }).total, 10000); // só a parcela de janeiro
+  assert.equal(spendReport({ ...base, accountIds: [], from: "2026-12", to: "2026-12" }).total, 14200 + 11800);
+  assert.ok(card.hasCard);
+  assert.deepEqual(card.accounts, ["Cartão"]);
   assert.equal(spendReport({ ...base, accountIds: ["conta"], from: "2027-01", to: "2027-01" }).count, 0);
-  const all = spendReport({ ...base, accountIds: [], from: "2026-12", to: "2027-02" });
+  const all = spendReport({ ...base, accountIds: [], from: "2026-12", to: "2027-01" });
   assert.equal(all.total, 14200 + 11800 + 10000);
-  assert.ok(spendText(all, true).startsWith("De dezembro de 2026 a fevereiro de 2027, as despesas somaram"));
+  assert.ok(spendText(all, true).startsWith("De dezembro de 2026 a janeiro de 2027, as despesas somaram"));
   assert.ok(spendText(all, true).includes("Fone (parcela 2/3, prevista), R$ 100,00 em 20/01/2027"));
 });
 
 Deno.test("exportar: meses disponíveis não vão até a última parcela; investimento sem gasto não aparece", () => {
-  assert.deepEqual(spendMonths(TXS, ACCOUNTS, "2026-12"), { first: "2026-12", last: "2027-01" });
+  assert.deepEqual(spendMonths([...TXS, tx("Antigo", { date: "2026-10-03" })], "2026-12"), { first: "2026-10", last: "2026-12" });
   assert.deepEqual(spendAccounts(ACCOUNTS, TXS).map((a) => a.id), ["conta", "cartao"]);
 });
 
 Deno.test("exportar: texto corrido, com e sem os detalhes, e vazio", () => {
   assert.equal(spendText(dez, true), [
-    "Em dezembro de 2026, as despesas somaram R$ 142,00 em 3 gastos (Conta e Cartão).",
+    "Em dezembro de 2026, as despesas somaram R$ 142,00 em 3 gastos (Conta).",
     "Mercado somou R$ 130,00 (92%) em 2 gastos: Feira, R$ 150,50 em 20/12; e estorno de Devolução, R$ 20,50 em 21/12.",
     "Sem categoria somou R$ 12,00 (8%) em 1 gasto: Lanche, R$ 12,00 em 20/12.",
   ].join("\n\n"));
-  assert.equal(spendText(dez, false), ["Despesas de dezembro de 2026", "Conta, Cartão", "", "• Mercado: R$ 130,00 (92%)", "• Sem categoria: R$ 12,00 (8%)", "", "Total: R$ 142,00 em 3 gastos"].join("\n"));
+  assert.equal(spendText(dez, false), ["Despesas de dezembro de 2026", "Conta", "", "• Mercado: R$ 130,00 (92%)", "• Sem categoria: R$ 12,00 (8%)", "", "Total: R$ 142,00 em 3 gastos"].join("\n"));
   assert.equal(spendText(spendReport({ ...base, accountIds: ["conta"], from: "2027-03", to: "2027-03" }), true), "Nenhuma despesa em março de 2027 (Conta).");
   assert.equal(periodLabel("2026-10", "2026-12"), "outubro a dezembro de 2026");
   assert.equal(periodLabel("2026-12", "2027-01"), "dezembro de 2026 a janeiro de 2027");

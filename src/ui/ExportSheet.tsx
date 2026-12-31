@@ -24,7 +24,7 @@ export function ExportSheet({ month, accountId, onClose }: { month?: string; acc
   const [details, setDetails] = useState(true);
   const [format, setFormat] = useState<Format>("texto");
 
-  const span = useMemo(() => spendMonths(s.txs, s.accounts, now), [s.txs, s.accounts, now]);
+  const span = useMemo(() => spendMonths(s.txs, now), [s.txs, now]);
   const months = useMemo(() => {
     const min = [span.first, shiftMonth(now, -1), range.from].sort()[0], max = [span.last, range.to].sort()[1];
     return monthRange(min, max).reverse();
@@ -77,7 +77,7 @@ export function ExportSheet({ month, accountId, onClose }: { month?: string; acc
               <button key={a.id} type="button" className={`chip c-${a.color} ${picked.includes(a.id) ? "on" : ""}`} aria-pressed={picked.includes(a.id)} onClick={() => toggle(a.id)}><Icon name={a.icon} size={15} />{accountLabel(a)}</button>
             ))}
           </div>
-          {report.hasCard && <small className="muted">O cartão conta no mês em que a fatura vence, como em Lançamentos.</small>}
+          {report.hasCard && <small className="muted">Aqui o cartão conta no mês em que você comprou, não no da fatura.</small>}
         </div>
 
         <div className="field"><span>Mostrar</span><Seg value={details ? "sim" : "nao"} onChange={(v) => setDetails(v === "sim")} options={[["sim", "Cada gasto"], ["nao", "Só os totais"]]} /></div>

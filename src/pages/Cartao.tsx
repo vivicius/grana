@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useStore } from "../data/store.tsx";
 import { buildInvoices, type Invoice } from "../domain/card.ts";
-import { dayLabel, monthName } from "../domain/dates.ts";
+import { addDays, dayLabel, monthName, monthOf } from "../domain/dates.ts";
 import { brl } from "../domain/money.ts";
 import type { Account } from "../domain/types.ts";
 import { ExportSheet } from "../ui/ExportSheet.tsx";
@@ -105,7 +105,8 @@ export default function Cartao() {
                 <button className="btn sm" onClick={() => openTx({ kind: "despesa", accountId: card.id })}><Icon name="Plus" size={15} /> Compra no cartão</button>
                 <button className="btn sm" onClick={() => setExporting(true)}><Icon name="DownloadSimple" size={15} /> Exportar</button>
               </div>
-              {exporting && <ExportSheet month={inv.month} accountId={card.id} onClose={() => setExporting(false)} />}
+              {/* exportar conta pelo dia da compra: abre no mês em que caiu a maior parte desta fatura */}
+              {exporting && <ExportSheet month={monthOf(addDays(inv.closing, -15))} accountId={card.id} onClose={() => setExporting(false)} />}
             </section>
 
             <section className="card">

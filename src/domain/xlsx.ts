@@ -97,9 +97,9 @@ export function spendXlsx(r: SpendReport, details: boolean): Uint8Array<ArrayBuf
   if (details) {
     const items = r.groups.flatMap((g) => g.items.map((i) => ({ g, i }))).sort((a, b) => a.i.date.localeCompare(b.i.date));
     sheets.push({
-      name: "Gastos", widths: [12, 36, 22, 24, 14, 14, 40], head: 1, filter: `A1:G${items.length + 1}`,
-      rows: [h(["Data", "Descrição", "Categoria", "Conta", "Conta no mês", "Valor", "Observação"]),
-        ...items.map(({ g, i }): Cell[] => [{ v: serial(i.date), s: S.date }, itemName(i), g.name, i.account, `${i.month.slice(5)}/${i.month.slice(0, 4)}`, money(i.amount), i.note])],
+      name: "Gastos", widths: [12, 36, 22, 24, 14, 40], head: 1, filter: `A1:F${items.length + 1}`,
+      rows: [h(["Data", "Descrição", "Categoria", "Conta", "Valor", "Observação"]),
+        ...items.map(({ g, i }): Cell[] => [{ v: serial(i.date), s: S.date }, itemName(i), g.name, i.account, money(i.amount), i.note])],
     });
   }
   return workbook(sheets);

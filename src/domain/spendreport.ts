@@ -1,14 +1,13 @@
-// Despesas por categoria para exportar: a mesma conta de Lançamentos ("Saiu"), nas contas e nos meses escolhidos.
-import { budgetMonth } from "./balances.ts";
+// Despesas por categoria para exportar, nas contas e nos meses escolhidos. Aqui o cartão conta no mês da COMPRA (o que a pessoa
+// gastou no mês), diferente do resto do app, onde ele conta no mês em que a fatura vence (budgetMonth).
 import { accountLabel } from "./banks.ts";
-import { monthName } from "./dates.ts";
+import { monthName, monthOf } from "./dates.ts";
 import { brl } from "./money.ts";
 import { homeKind, nameIn } from "./payees.ts";
 import type { Account, Category, Tx } from "./types.ts";
 
 export interface SpendItem {
   date: string;
-  month: string; // em que mês conta (cartão: o do vencimento da fatura)
   name: string;
   account: string;
   amount: number; // centavos, positivo = gastou; estorno fica negativo
@@ -33,12 +32,11 @@ export function spendAccounts(accounts: Account[], txs: Tx[]): Account[] {
 }
 
 /** Primeiro e último mês com despesa. Parcela futura não estica o fim. */
-export function spendMonths(txs: Tx[], accounts: Account[], now: string): { first: string; last: string } {
-  const byId = new Map(accounts.map((a) => [a.id, a]));
+export function spendMonths(txs: Tx[], now: string): { first: string; last: string } {
   let first = now, last = now;
   for (const t of txs) {
     if (t.kind !== "despesa" || t.status !== "ok") continue;
-    const m = budgetMonth(t, byId.get(t.accountId));
+    const m = monthOf(t.date);
     if (m < first) first = m;
     if (m > last) last = m;
   }
@@ -64,7 +62,7 @@ export function spendReport(q: SpendQuery): SpendReport {
   for (const t of q.txs) {
     if (t.kind !== "despesa" || (pick.size && !pick.has(t.accountId))) continue;
     const acc = byId.get(t.accountId);
-    const month = budgetMonth(t, acc);
+    const month = monthOf(t.date);
     if (month < q.from || month > q.to) continue;
     const cat = cats.get(t.categoryId ?? "");
     const id = cat?.id ?? null; // categoria apagada conta como sem categoria
@@ -72,7 +70,7 @@ export function spendReport(q: SpendQuery): SpendReport {
     if (!g) groups.set(id, g = { id, name: cat?.name ?? "Sem categoria", color: cat?.color ?? "cinza", amount: 0, pct: null, items: [], parts: [] });
     if (nameIn("Moradia", g.name) || nameIn("Casa", g.name)) addPart(g, homeKind(t.name, t.description) ?? REST, -t.amount);
     g.items.push({
-      date: t.date, month, name: t.name || t.description || "Sem nome", account: acc ? accountLabel(acc) : "Conta apagada", amount: -t.amount,
+      date: t.date, name: t.name || t.description || "Sem nome", account: acc ? accountLabel(acc) : "Conta apagada", amount: -t.amount,
       installment: t.installment ? `${t.installment.n}/${t.installment.total}` : "", planned: t.status === "previsto", note: t.note ?? "",
     });
     g.amount -= t.amount;

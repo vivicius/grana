@@ -130,7 +130,7 @@ export function spendPdf(r: SpendReport, details: boolean, today: string): strin
     p.line(y);
   }
   if (!r.count) { p.text(M + 8, y + 16, "Nenhuma despesa neste período.", 10, { color: MUTED }); y += 20; }
-  if (r.hasCard) { y += 14; p.text(M, y, "O cartão conta no mês em que a fatura vence.", 8.5, { color: MUTED }); }
+  if (r.hasCard) { y += 14; p.text(M, y, "Compras no cartão contam no mês em que foram feitas.", 8.5, { color: MUTED }); }
 
   if (details) {
     const title = (g: SpendGroup, more: boolean) => {
