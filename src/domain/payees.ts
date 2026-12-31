@@ -26,6 +26,12 @@ const kindsOf = (text: string) => {
 };
 const sameKind = (a: string, b: string) => { const kb = kindsOf(b); return kindsOf(a).some((k) => kb.includes(k)); };
 
+/** Dentro de Moradia: é condomínio ou luz? O nome manda; se ele não disser do que é, vale como o banco escreveu. */
+export function homeKind(name: string, description = ""): "Condomínio" | "Luz" | null {
+  const kinds = kindsOf(name).length ? kindsOf(name) : kindsOf(description);
+  return kinds.length !== 1 ? null : kinds[0].includes("CONDOMINIO") ? "Condomínio" : kinds[0].includes("LUZ") ? "Luz" : null;
+}
+
 /** O que guardar de quem cobra: sem números (unidade, contrato). */
 export const aliasOf = (payee: string) => loose(payee.replace(/\d+/g, " ")).slice(0, 60);
 

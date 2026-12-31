@@ -607,4 +607,4 @@ input[type="checkbox"] { width: 20px; height: 20px; flex: none; accent-color: va
 
 /* exportar despesas */
 .export-text { width: 100%; margin-top: 10px; font-size: 13px; line-height: 1.5; resize: vertical; }
-.export-cats { margin-top: 8px; } .export-cats li { padding: 6px 0; }
+.export-cats { margin-top: 8px; } .export-cats li { padding: 6px 0; } .export-part { padding: 4px 0 0 31px; }

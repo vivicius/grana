@@ -120,6 +120,13 @@ export function spendPdf(r: SpendReport, details: boolean, today: string): strin
     p.text(440, y + 14, pctLabel(g.pct), 10, { right: true });
     p.text(R - 8, y + 14, brl(g.amount), 10, { bold: true, right: true });
     y += 20;
+    for (const x of g.parts) {
+      if (!room(16)) { next(); head(); }
+      p.text(M + 40, y + 9, x.name, 9.5, { color: MUTED });
+      p.text(355, y + 9, String(x.count), 9.5, { color: MUTED, right: true });
+      p.text(R - 8, y + 9, brl(x.amount), 9.5, { color: MUTED, right: true });
+      y += 16;
+    }
     p.line(y);
   }
   if (!r.count) { p.text(M + 8, y + 16, "Nenhuma despesa neste período.", 10, { color: MUTED }); y += 20; }

@@ -3,6 +3,7 @@ import { budgetMonth } from "./balances.ts";
 import { accountLabel } from "./banks.ts";
 import { monthName } from "./dates.ts";
 import { brl } from "./money.ts";
+import { homeKind, nameIn } from "./payees.ts";
 import type { Account, Category, Tx } from "./types.ts";
 
 export interface SpendItem {
@@ -15,7 +16,8 @@ export interface SpendItem {
   planned: boolean; // parcela que ainda não veio na fatura
   note: string;
 }
-export interface SpendGroup { id: string | null; name: string; color: string; amount: number; pct: number | null; items: SpendItem[] }
+export interface SpendGroup { id: string | null; name: string; color: string; amount: number; pct: number | null; items: SpendItem[]; parts: SpendPart[] }
+export interface SpendPart { name: string; amount: number; count: number } // Moradia: condomínio, luz e o resto
 export interface SpendReport { from: string; to: string; accounts: string[]; hasCard: boolean; total: number; count: number; groups: SpendGroup[] }
 
 export interface SpendQuery {
@@ -43,6 +45,15 @@ export function spendMonths(txs: Tx[], accounts: Account[], now: string): { firs
   return { first, last };
 }
 
+const REST = "Outros";
+const PARTS = ["Condomínio", "Luz", REST];
+function addPart(g: SpendGroup, name: string, amount: number) {
+  let p = g.parts.find((x) => x.name === name);
+  if (!p) g.parts.push(p = { name, amount: 0, count: 0 });
+  p.amount += amount;
+  p.count++;
+}
+
 export function spendReport(q: SpendQuery): SpendReport {
   const byId = new Map(q.accounts.map((a) => [a.id, a]));
   const cats = new Map(q.categories.map((c) => [c.id, c]));
@@ -58,7 +69,8 @@ export function spendReport(q: SpendQuery): SpendReport {
     const cat = cats.get(t.categoryId ?? "");
     const id = cat?.id ?? null; // categoria apagada conta como sem categoria
     let g = groups.get(id);
-    if (!g) groups.set(id, g = { id, name: cat?.name ?? "Sem categoria", color: cat?.color ?? "cinza", amount: 0, pct: null, items: [] });
+    if (!g) groups.set(id, g = { id, name: cat?.name ?? "Sem categoria", color: cat?.color ?? "cinza", amount: 0, pct: null, items: [], parts: [] });
+    if (nameIn("Moradia", g.name) || nameIn("Casa", g.name)) addPart(g, homeKind(t.name, t.description) ?? REST, -t.amount);
     g.items.push({
       date: t.date, month, name: t.name || t.description || "Sem nome", account: acc ? accountLabel(acc) : "Conta apagada", amount: -t.amount,
       installment: t.installment ? `${t.installment.n}/${t.installment.total}` : "", planned: t.status === "previsto", note: t.note ?? "",
@@ -70,6 +82,8 @@ export function spendReport(q: SpendQuery): SpendReport {
   const list = [...groups.values()].sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
   for (const g of list) {
     g.items.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
+    if (g.parts.every((p) => p.name === REST)) g.parts = []; // nada para separar
+    g.parts.sort((a, b) => PARTS.indexOf(a.name) - PARTS.indexOf(b.name));
     if (total > 0 && g.amount > 0) g.pct = g.amount / total;
   }
   return { from: q.from, to: q.to, accounts: chosen.map(accountLabel), hasCard: chosen.some((a) => a.type === "cartao"), total, count, groups: list };
@@ -88,7 +102,7 @@ export const spends = (n: number) => `${n} ${n === 1 ? "gasto" : "gastos"}`;
 
 const joinWith = (xs: string[], sep: string) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(sep)}${sep === "; " ? ";" : ""} e ${xs[xs.length - 1]}`);
 
-/** Texto corrido, para mandar numa conversa ou colar num documento: um parágrafo por categoria. */
+/** Para mandar numa conversa ou colar num documento. Cada gasto: texto corrido, um parágrafo por categoria. Só os totais: uma lista. */
 export function spendText(r: SpendReport, details: boolean): string {
   const when = periodLabel(r.from, r.to);
   const where = r.accounts.length ? ` (${joinWith(r.accounts, ", ")})` : "";
@@ -96,8 +110,14 @@ export function spendText(r: SpendReport, details: boolean): string {
   const years = new Set(r.groups.flatMap((g) => g.items.map((i) => i.date.slice(0, 4))));
   const day = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}${years.size > 1 ? `/${d.slice(0, 4)}` : ""}`;
   const share = (g: SpendGroup) => (g.pct == null ? "" : ` (${pctLabel(g.pct)})`);
+  if (!details) {
+    return [
+      `Despesas de ${when}`, r.accounts.join(", "), "",
+      ...r.groups.flatMap((g) => [`• ${g.name}: ${brl(g.amount)}${share(g)}`, ...g.parts.map((p) => `   - ${p.name}: ${brl(p.amount)}`)]),
+      "", `Total: ${brl(r.total)} em ${spends(r.count)}`,
+    ].join("\n");
+  }
   const intro = `${r.from === r.to ? "Em" : "De"} ${when}, as despesas somaram ${brl(r.total)} em ${spends(r.count)}${where}.`;
-  if (!details) return `${intro} Por categoria: ${joinWith(r.groups.map((g) => `${g.name}, ${brl(g.amount)}${share(g)}`), "; ")}.`;
   const item = (i: SpendItem) => (i.amount < 0 ? `estorno de ${itemName(i)}, ${brl(-i.amount)} em ${day(i.date)}` : `${itemName(i)}, ${brl(i.amount)} em ${day(i.date)}`);
   return [intro, ...r.groups.map((g) => `${g.name} somou ${brl(g.amount)}${share(g)} em ${spends(g.items.length)}: ${joinWith(g.items.map(item), "; ")}.`)].join("\n\n");
 }

@@ -90,7 +90,9 @@ export function ExportSheet({ month, accountId, onClose }: { month?: string; acc
             : (
               <ul className="list export-cats">
                 {report.groups.map((g) => (
-                  <li key={g.id ?? "none"} className="between small"><span className="row" style={{ gap: 7 }}><CatDot cat={s.catById.get(g.id ?? "")} size={24} />{g.name}<span className="muted">{pctLabel(g.pct)}</span></span><b className="money">{brl(g.amount)}</b></li>
+                  <li key={g.id ?? "none"} className="small"><div className="between"><span className="row" style={{ gap: 7 }}><CatDot cat={s.catById.get(g.id ?? "")} size={24} />{g.name}<span className="muted">{pctLabel(g.pct)}</span></span><b className="money">{brl(g.amount)}</b></div>
+                    {g.parts.map((p) => <div key={p.name} className="between muted export-part"><span>{p.name}</span><span className="money">{brl(p.amount)}</span></div>)}
+                  </li>
                 ))}
               </ul>
             )}

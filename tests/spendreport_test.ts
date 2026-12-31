@@ -50,11 +50,22 @@ Deno.test("exportar: texto corrido, com e sem os detalhes, e vazio", () => {
     "Mercado somou R$ 130,00 (92%) em 2 gastos: Feira, R$ 150,50 em 20/12; e estorno de Devolução, R$ 20,50 em 21/12.",
     "Sem categoria somou R$ 12,00 (8%) em 1 gasto: Lanche, R$ 12,00 em 20/12.",
   ].join("\n\n"));
-  assert.ok(spendText(dez, false).endsWith("Por categoria: Mercado, R$ 130,00 (92%); e Sem categoria, R$ 12,00 (8%)."));
+  assert.equal(spendText(dez, false), ["Despesas de dezembro de 2026", "Conta, Cartão", "", "• Mercado: R$ 130,00 (92%)", "• Sem categoria: R$ 12,00 (8%)", "", "Total: R$ 142,00 em 3 gastos"].join("\n"));
   assert.equal(spendText(spendReport({ ...base, accountIds: ["conta"], from: "2027-03", to: "2027-03" }), true), "Nenhuma despesa em março de 2027 (Conta).");
   assert.equal(periodLabel("2026-10", "2026-12"), "outubro a dezembro de 2026");
   assert.equal(periodLabel("2026-12", "2027-01"), "dezembro de 2026 a janeiro de 2027");
   assert.equal(reportFile(dez, "pdf"), "despesas-2026-12.pdf");
+});
+
+Deno.test("exportar: em Moradia, condomínio e luz saem separados e não contam em dobro", () => {
+  const home = (id: string, amount: number, o: Partial<Tx> = {}) => tx(id, { amount, categoryId: "seed_cat_moradia", ...o });
+  const run = (txs: Tx[]) => spendReport({ ...base, txs, accountIds: [], from: "2026-12", to: "2026-12" });
+  const r = run([home("Condomínio", -50000), home("Boleto", -12000, { description: "Pagamento - COPEL-DIS" }), home("Conta de luz", -8000), home("Aluguel", -90000, { description: "Residencial Exemplo" }), tx("Luzia", {})]);
+  assert.deepEqual(r.groups[0].parts, [{ name: "Condomínio", amount: 50000, count: 1 }, { name: "Luz", amount: 20000, count: 2 }, { name: "Outros", amount: 90000, count: 1 }]);
+  assert.equal(r.total, 161000);
+  assert.ok(spendText(r, false).includes("• Moradia: R$ 1.600,00 (99%)\n   - Condomínio: R$ 500,00\n   - Luz: R$ 200,00\n   - Outros: R$ 900,00\n• Mercado"));
+  assert.ok(new TextDecoder().decode(spendXlsx(r, false)).includes("<f>D5+D9</f><v>1610</v>"));
+  assert.deepEqual(run([home("Sofá", -1000)]).groups[0].parts, []); // nada para separar
 });
 
 Deno.test("exportar: planilha é um zip válido, com texto escapado e nunca fórmula", () => {

@@ -78,14 +78,20 @@ function workbook(sheets: SheetData[]): Uint8Array<ArrayBuffer> {
 export function spendXlsx(r: SpendReport, details: boolean): Uint8Array<ArrayBuffer> {
   const h = (xs: string[]): Cell[] => xs.map((v) => ({ v, s: S.head }));
   const money = (c: number): Cell => ({ v: c / 100, s: S.money });
-  const HEAD = 4, last = HEAD + r.groups.length;
+  const HEAD = 4;
+  // o total soma só as linhas das categorias: condomínio e luz já estão dentro de Moradia
+  const lines = r.groups.flatMap((g): { main: boolean; cells: Cell[] }[] => [
+    { main: true, cells: [g.name, g.items.length, g.pct == null ? null : { v: g.pct, s: S.pct }, money(g.amount)] },
+    ...g.parts.map((p) => ({ main: false, cells: [`      ${p.name}`, p.count, null, money(p.amount)] })),
+  ]);
+  const total = (c: string) => (r.count ? lines.flatMap((l, i) => (l.main ? [`${c}${HEAD + 1 + i}`] : [])).join("+") : undefined);
   const sheets: SheetData[] = [{
     name: "Por categoria", widths: [30, 12, 12, 16], head: HEAD,
     rows: [
       [{ v: `Despesas de ${periodLabel(r.from, r.to)}`, s: S.title }], [`Contas: ${r.accounts.join(", ")}`], [],
       h(["Categoria", "Gastos", "Parte", "Valor"]),
-      ...r.groups.map((g): Cell[] => [g.name, g.items.length, g.pct == null ? null : { v: g.pct, s: S.pct }, money(g.amount)]),
-      [{ v: "Total", s: S.bold }, { v: r.count, s: S.bold, f: r.count ? `SUM(B${HEAD + 1}:B${last})` : undefined }, { v: " ", s: S.bold }, { v: r.total / 100, s: S.boldMoney, f: r.count ? `SUM(D${HEAD + 1}:D${last})` : undefined }],
+      ...lines.map((l) => l.cells),
+      [{ v: "Total", s: S.bold }, { v: r.count, s: S.bold, f: total("B") }, { v: " ", s: S.bold }, { v: r.total / 100, s: S.boldMoney, f: total("D") }],
     ],
   }];
   if (details) {
