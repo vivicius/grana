@@ -4,6 +4,7 @@ import { buildInvoices, type Invoice } from "../domain/card.ts";
 import { dayLabel, monthName } from "../domain/dates.ts";
 import { brl } from "../domain/money.ts";
 import type { Account } from "../domain/types.ts";
+import { ExportSheet } from "../ui/ExportSheet.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { AccountSelect, Bar, CatDot, centsOf, centsToInput, Empty, Money, MoneyInput, Sheet, useToast } from "../ui/kit.tsx";
 import { TxRow } from "../ui/parts.tsx";
@@ -26,6 +27,7 @@ export default function Cartao() {
   const [sel, setSel] = useState<string | null>(argMonth || null);
   const inv = invoices.find((i) => i.month === sel) ?? invoices[openIdx] ?? invoices[invoices.length - 1];
   const [paying, setPaying] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [view, setView] = useState<"cat" | "list">("cat");
 
   if (!card) return <Empty icon="CreditCard">Nenhum cartão cadastrado. Crie um em Ajustes.</Empty>;
@@ -99,7 +101,11 @@ export default function Cartao() {
               ) : (
                 <ul className="list">{[...inv.items].reverse().map((t) => <TxRow key={t.id} tx={t} showAccount={false} showDate />)}</ul>
               )}
-              <button className="btn sm" style={{ marginTop: 12 }} onClick={() => openTx({ kind: "despesa", accountId: card.id })}><Icon name="Plus" size={15} /> Compra no cartão</button>
+              <div className="row wrap" style={{ marginTop: 12 }}>
+                <button className="btn sm" onClick={() => openTx({ kind: "despesa", accountId: card.id })}><Icon name="Plus" size={15} /> Compra no cartão</button>
+                <button className="btn sm" onClick={() => setExporting(true)}><Icon name="DownloadSimple" size={15} /> Exportar</button>
+              </div>
+              {exporting && <ExportSheet month={inv.month} accountId={card.id} onClose={() => setExporting(false)} />}
             </section>
 
             <section className="card">

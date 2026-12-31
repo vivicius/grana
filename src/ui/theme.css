@@ -588,7 +588,7 @@ input[type="checkbox"] { width: 20px; height: 20px; flex: none; accent-color: va
 .chip-select.picked select { background: var(--amarelo); }
 
 .lanc-count { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 22px; margin-top: -4px; }
-.lanc-count .card-link { padding: 0; color: var(--ink); }
+.lanc-count .card-link { padding: 0; white-space: nowrap; color: var(--ink); }
 .lanc-fold { display: flex; align-items: center; gap: 11px; }
 .lanc-fold .grow b { display: block; font: 400 16px/1.15 var(--head); }
 .lanc-fold .grow .small { display: block; margin-top: 2px; }
@@ -604,3 +604,7 @@ input[type="checkbox"] { width: 20px; height: 20px; flex: none; accent-color: va
 /* "Lembrar" (aprende com a correção de uma notificação) */
 .row.learn { align-items: flex-start; line-height: 1.35; }
 .row.learn input { margin-top: 2px; flex: none; }
+
+/* exportar despesas */
+.export-text { width: 100%; margin-top: 10px; font-size: 13px; line-height: 1.5; resize: vertical; }
+.export-cats { margin-top: 8px; } .export-cats li { padding: 6px 0; }

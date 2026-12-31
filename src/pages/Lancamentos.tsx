@@ -5,6 +5,7 @@ import { budgetMonth } from "../domain/balances.ts";
 import { longDay, monthName, monthOf } from "../domain/dates.ts";
 import { brl } from "../domain/money.ts";
 import { normalize } from "../domain/text.ts";
+import { ExportSheet } from "../ui/ExportSheet.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { Empty, MonthNav } from "../ui/kit.tsx";
 import { TxRow } from "../ui/parts.tsx";
@@ -23,6 +24,7 @@ export default function Lancamentos() {
   const [flow, setFlow] = useState<"in" | "out" | null>(null); // tocar em Entrou/Saiu mostra só isso; tocar de novo, tudo
   const [order, setOrder] = useState<TxOrder>("data");
   const [cardOpen, setCardOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   type T = (typeof s.txs)[number];
   const isCatless = (t: T) => (t.kind === "despesa" || t.kind === "receita") && !t.categoryId && t.status === "ok";
@@ -76,6 +78,7 @@ export default function Lancamentos() {
 
   return (
     <div className="stack lanc">
+      {exporting && <ExportSheet month={month} accountId={acc} onClose={() => setExporting(false)} />}
       <h1 className="desk-only">Lançamentos</h1>
       <div className="lanc-top">
         {!q && !noCat ? <MonthNav month={month} onChange={setMonth} /> : <b>{noCat ? "Sem categoria" : "Busca em todos os meses"}</b>}
@@ -136,7 +139,10 @@ export default function Lancamentos() {
 
       <div className="lanc-count small muted">
         <span>{list.length} lançamento{list.length === 1 ? "" : "s"}{flow ? ` · só ${flow === "in" ? "entradas" : "saídas"}` : ""}</span>
-        {flow && <button className="card-link" onClick={() => setFlow(null)}>Ver tudo</button>}
+        <span className="row" style={{ gap: 14 }}>
+          {flow && <button className="card-link" onClick={() => setFlow(null)}>Ver tudo</button>}
+          <button className="card-link" title="Exportar despesas por categoria" onClick={() => setExporting(true)}><Icon name="DownloadSimple" size={15} /> Exportar</button>
+        </span>
       </div>
 
       {card.length > 0 && (

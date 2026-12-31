@@ -4,7 +4,7 @@ import { firebaseConfig } from "../data/firebase-config.ts";
 import { useStore } from "../data/store.tsx";
 import { BANKS, bankName } from "../domain/banks.ts";
 import { buildMacro, inboxBody, inboxUrl } from "../domain/macro.ts";
-import { downloadText } from "./AssetTables.tsx";
+import { download as downloadFile } from "./download.ts";
 import { Icon } from "./icons.tsx";
 import { useToast } from "./kit.tsx";
 
@@ -38,7 +38,7 @@ export function Celular() {
   const copy = (t: string, what: string) => navigator.clipboard.writeText(t).then(() => toast(`${what} copiado`), () => toast("Não consegui copiar"));
   const download = () => {
     try {
-      downloadText("Grana.macro", buildMacro({ projectId: p, uid: uid!, key: key!, banks, githubToken: token, repo: REPO }), "application/octet-stream");
+      downloadFile("Grana.macro", buildMacro({ projectId: p, uid: uid!, key: key!, banks, githubToken: token, repo: REPO }), "application/octet-stream");
       setToken("");
       toast("Macro baixada: agora abra o MacroDroid e importe");
     } catch (e) { toast((e as Error).message); }

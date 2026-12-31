@@ -6,6 +6,7 @@ Finanças pessoais iguais no celular (Android, instalado como app) e no computad
 - **Jeito de usar** (Ajustes › Geral): *caseiro* mostra o essencial; *avançado* separa o dinheiro por banco e abre as tabelas de compras e vendas.
 - **Só no teclado:** `L` abre Lançar, `C` abre compra ou venda, letras depois do valor já vão para o nome, setas trocam a opção e `Enter` salva em qualquer campo. O valor aceita conta (`50+12,90`, `30x2`).
 - **Importar extrato** do Nubank (.csv/.ofx) ou de qualquer banco (.ofx): o app descobre se é fatura ou conta, não duplica, e pergunta a categoria do que não conhece. "Lembrar" vira regra.
+- **Exportar despesas** por categoria (Lançamentos, Cartão ou Mais): escolha os meses e as contas, cartão também, e leve em texto corrido, planilha (.xlsx) ou PDF. O arquivo é montado no próprio aparelho.
 - **Contas a pagar:** as fixas aparecem todo dia 1; marcar lança o gasto. Débito automático o robô lança no vencimento, se tiver saldo.
 - **Investimentos:** caixinhas rendem o CDI todo dia útil (robô), Tesouro com "atualizar valor". Criptos, ações, fundos da bolsa e fundos de investimento (pelo CNPJ) têm cada compra, venda e dividendo lançados: o app calcula preço médio, lucro do que você tem e lucro já realizado. Cripto fica ao vivo; ações e fundos seguem o robô. Dá para colar uma planilha inteira e baixar tudo de volta.
 - **Avisos dos bancos:** Ajustes › Geral › *Notificações do celular* monta a macro do MacroDroid pronta para importar. Cada aviso cai na conta do banco de onde veio; o que der dúvida fica em Importar.
@@ -27,7 +28,7 @@ O repositório é público porque o GitHub Pages grátis exige isso. Por isso na
 Duplo clique em `Iniciar.cmd` (abre http://127.0.0.1:5173). Sem Firebase configurado, roda em **modo demonstração**: os dados ficam só naquele navegador.
 
 ```
-deno task test     # 129 testes
+deno task test     # 152 testes
 deno task build    # monta o site em dist/
 deno task icons    # refaz os ícones
 ```

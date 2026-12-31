@@ -10,6 +10,7 @@ import { position, priceFmt, qtyFmt, tracked, tradeGain, withTrades } from "../d
 import { parsePasted, planPaste, tradesCsv } from "../domain/tradesheet.ts";
 import type { Account, Trade } from "../domain/types.ts";
 import { AccountSheet } from "./AccountSheet.tsx";
+import { download } from "./download.ts";
 import { Icon } from "./icons.tsx";
 import { AccDot, Sheet, useToast } from "./kit.tsx";
 import { TRADE_VERB, tradePrice } from "./TradeSheet.tsx";
@@ -148,20 +149,10 @@ export function AssetSheet({ acc: a0, onClose, onValue }: { acc: Account; onClos
   );
 }
 
-export function downloadText(name: string, text: string, type: string) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text], { type }));
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-}
-
 export function CsvButton({ accs }: { accs: Account[] }) {
   const s = useStore();
   if (!accs.some(tracked)) return null;
-  return <button className="btn sm" onClick={() => downloadText(`compras-e-vendas-${s.today}.csv`, tradesCsv(accs), "text/csv;charset=utf-8")}><Icon name="DownloadSimple" size={15} /> Baixar planilha</button>;
+  return <button className="btn sm" onClick={() => download(`compras-e-vendas-${s.today}.csv`, tradesCsv(accs), "text/csv;charset=utf-8")}><Icon name="DownloadSimple" size={15} /> Baixar planilha</button>;
 }
 
 /** Colar a planilha que a pessoa já tinha: confere linha por linha antes de gravar. */
